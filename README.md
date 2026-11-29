@@ -17,11 +17,17 @@ Gerät und braucht keinen fremden Server.
   - **Verpasst? Zurückschauen:** Bei Sendern mit Archiv beim Anbieter verpasste Sendungen der letzten Tage
     von Anfang an schauen.
 - **Filme und Serien:** links/rechts 10 Sekunden (halten = schneller), OK Pause, runter in die Knöpfe
-  (Zeitbalken, CC = Untertitel, Zahnrad = Tonspur). Untertitel sind anfangs aus (nur erzwungene erscheinen)
-  und lassen sich ein- und ausschalten. Am Ende einer Folge: „Nächste Folge in … s“, OK startet sofort.
+  (Zeitbalken, CC = Untertitel, Zahnrad = Tonspur und Schlaf-Timer). Untertitel sind anfangs aus.
+  - **Nächste Folge:** 40 Sekunden vor Ende erscheint der Knopf „Nächste Folge“ mit Countdown. OK startet sie sofort,
+    sonst endet die Folge ganz normal (kein automatisches Weiterspringen). „Abspielen“ bei einer Serie macht mit der
+    nächsten ungesehenen Folge weiter.
+  - **Intro überspringen:** Springt man in zwei Folgen einer Serie an derselben Stelle vorwärts, merkt sich die App das
+    Intro und zeigt dort ab dann „Intro überspringen“.
+  - **Schlaf-Timer** (Zahnrad): 30/60/90/120 Minuten; eine Minute vorher Warnung, jede Taste verlängert um 15 Minuten.
 - **Lieblingsverein:** nächstes Spiel mit den Sendern, die es zeigen (TheSportsDB, Programm des Anbieters,
   `app-ui/broadcast.json`).
 - **Flüssig und ausfallsicher:**
+  - Im Hintergrund (Home-Taste, Fernseher aus) gibt Live die Verbindung zum Anbieter frei und verbindet beim Zurückkommen neu.
   - Live startet mit 2,5 s Polster, kurze Aussetzer des Anbieters bleiben unsichtbar.
   - Steht die Leitung 3 s still, wird sofort neu verbunden.
   - Fällt ein Sender aus, wechselt die App automatisch auf eine gleichwertige Variante.
@@ -29,13 +35,11 @@ Gerät und braucht keinen fremden Server.
 - **Schnellstart:** Die Listen des Anbieters werden auf dem Gerät gespeichert. Die App startet sofort mit dem
   letzten Stand und aktualisiert im Hintergrund: bei jedem Start, beim Einschalten des Fernsehers (wenn der letzte
   Stand älter als 10 Minuten ist) und alle 6 Stunden. Ist das WLAN beim Einschalten noch nicht da, versucht sie es erneut.
-- **Beim Einschalten starten** (Einstellungen, abschaltbar): IPFLIX öffnet sich, wenn der Stick hochfährt oder aus
-  dem Standby aufwacht. Android verlangt dafür einmal die Erlaubnis „Über anderen Apps einblenden“.
 - **Stabil:** Beendet Android die Oberfläche (z. B. bei knappem Speicher), baut die App sie neu auf statt abzustürzen.
-- **Beste Variante, gemessen:** Der Player misst bei Live-Sendern die tatsächliche Auflösung, Bildrate, Datenrate,
-  Hänger und verlorene Bilder (Anzeige oben im Player: „Empfangen: 1080p · 50 fps · H.264 · 8,4 Mbit/s“). Die
-  Varianten eines Senders werden danach sortiert: zuerst die beste, die flüssig läuft. Ein „4K“ im Namen, das nur
-  1080p sendet, wird erkannt; eine Variante, die hakt, rutscht nach unten.
+- **Beste Variante, automatisch:** Der Player misst bei Live-Sendern Auflösung, Bildrate, Datenrate, Hänger und verlorene
+  Bilder („Empfangen: 1080p · 50 fps …“ oben im Player). Beim Abspielen und Umschalten nimmt die App automatisch die beste
+  Variante desselben Senders, die flüssig läuft (gestörte und hakende zählen nicht, „Maximale Auflösung“ gilt). Beim
+  Umschalten kommt jeder Sender nur einmal vor.
 - **Senderstatus (Ampel):** Punkt am Sender, grün = läuft flüssig, gelb = hakt manchmal, rot = gestört. Aus der Erfahrung
   beim Schauen und einer kurzen Prüfung im Hintergrund (Auswahl bleibt 1 s auf einem Sender: er und die zwei daneben werden
   4 s lang ohne Bild geöffnet; nur wenn nichts läuft, nie mehr als eine Verbindung, höchstens 40 Prüfungen in 10 Minuten).
