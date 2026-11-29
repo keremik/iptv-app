@@ -405,13 +405,6 @@
         bis beides genau zusammen kommt, dann Zurück.</p>
       <div class="chips"><button type="button" class="chip" id="syncLess">− 10 ms</button><span class="chip static" id="syncVal">0 ms</span><button type="button" class="chip" id="syncMore">+ 10 ms</button><button type="button" class="chip" id="syncTestBtn">▶ Ton-Test</button></div>
     </div>
-    <div class="sgroup" id="bootGroup">
-      <h3>Beim Einschalten starten</h3>
-      <p class="hint">Öffnet IPFLIX automatisch, wenn der Stick startet oder der Fernseher eingeschaltet wird.
-        Android fragt dafür einmal nach der Erlaubnis „Über anderen Apps einblenden“.</p>
-      <div class="chips" id="bootChips"></div>
-      <p class="hint" id="bootHint" hidden></p>
-    </div>
     <button class="btn red" type="submit">Fertig</button>
   </form>
 </section>
@@ -452,6 +445,7 @@ const curTime = () => APP ? appPos : video.currentTime;
 const curDur = () => APP ? appDur : video.duration;
 
 // Der Stream geht in der App direkt an den Anbieter (ohne Proxy), das übernimmt der native Player.
+let nativePlays = -1;   // Nummer des letzten Startbefehls (vom nativen Player); -1 = unbekannt, dann nicht prüfen
 function nativeStart(src, live, name) {
   // Player nicht schliessen: der native Player tauscht den Stream direkt aus (kein Aufblitzen beim Umschalten)
   streamSession++;
@@ -462,13 +456,15 @@ function nativeStart(src, live, name) {
   // Live: TS zuerst (startet beim Anbieter am schnellsten, wie bei IPTV Smarters), HLS als Reserve
   const primary = live ? src.rawTs : src.rawUrl;
   const alt = live ? src.rawM3u8 : '';
-  try { window.NativePlayer.play(primary, !!live, name || '', Math.floor(startSec) || 0, alt || ''); }
+  try { const n = window.NativePlayer.play(primary, !!live, name || '', Math.floor(startSec) || 0, alt || ''); nativePlays = typeof n === 'number' ? n : -1; }
   catch (e) { toast('Player-Fehler: ' + e.message, true); }
 }
 // Rückmeldungen des nativen Players
 window.__player = {
-  time: function (pos, dur) { appPos = +pos || 0; appDur = +dur || 0; saveProgress(false); },
-  ended: function () {
+  // seq = Nummer des Startbefehls: Meldungen eines vorigen Titels (kommen evtl. nach dem Wechsel an) ignorieren
+  time: function (pos, dur, seq) { if (seq !== undefined && nativePlays >= 0 && +seq !== nativePlays) return; appPos = +pos || 0; appDur = +dur || 0; saveProgress(false); },
+  ended: function (seq) {
+    if (seq !== undefined && nativePlays >= 0 && +seq !== nativePlays) return;
     if (nowPlaying && !nowPlaying.live) nowPlaying.done = true;   // fertig geschaut: Fortschritt nicht erneut speichern
     var h = nowPlaying && nowPlaying.endHandler; if (h) h();
   },
@@ -483,10 +479,12 @@ window.__player = {
   quality: function (json) { try { const d = JSON.parse(json); qRecord(d); const m = /\/(\d+)\.(?:ts|m3u8)/.exec(decodeURIComponent(d.u || '')); if (m) paintDots(m[1]); } catch (e) {} },
   probe: function (id, json) { probeResult(id, json); },
   browserClosed: function () {},
+  // vorwärts über den Folgenanfang gesprungen: als Intro dieser Serie merken
+  skipped: function (from, to) { learnIntro(nowPlaying, +from, +to); },
+  slept: function () { toast('Schlaf-Timer: Wiedergabe beendet. Gute Nacht!'); },
   // App verlassen (Home-Taste) bzw. zurückgekehrt: Sehzeit sichern bzw. neu beginnen
   hidden: function () { endLive(); saveProgress(true); },
   shown: function () {
-    if (bootPending && bootState() === 'on') { bootPending = false; toast('IPFLIX startet jetzt beim Einschalten.'); if (!$('#setup').hidden) { $('#bootHint').hidden = true; bootWas = 'on'; } }
     listsMaybeRefresh('resume', 10 * 60e3); if (nowPlaying && nowPlaying.live && !liveSession) liveSession = { it: nowPlaying.it, start: 0 }; },
   switch: function (step) { switchChannel(+step); },
   // Senderliste im Player: Eintrag gewählt / vorheriger Sender / Sendernummer eingetippt
@@ -494,7 +492,12 @@ window.__player = {
   prev: function () { if (prevLive) playLive(prevLive.it, prevLive.list); else pnote('Noch kein vorheriger Sender.'); },
   num: function (n) { playNumber(+n); },
   // nächste Folge sofort (OK beim Countdown)
-  next: function () { const np = nowPlaying; if (np && np.next) playEpisode(np.next.series, np.next.ep, np.next.s); },
+  // „Nächste Folge“ im Abspann gedrückt: aktuelle Folge gilt als gesehen
+  next: function () {
+    const np = nowPlaying; if (!np || !np.next) return;
+    np.done = true; const r = resumes(); delete r[np.e.key]; store.set('resume', r); markEpisodeDone(np.e);
+    playEpisode(np.next.series, np.next.ep, np.next.s);
+  },
   voice: function (text) { voiceResult(text); },
 };
 // Hinweis während der Wiedergabe: im nativen Player einblenden (Oberfläche ist dann verdeckt)
@@ -2230,9 +2233,55 @@ async function diagnose(url, name, why, action) {
   toast(head + text, true, action);
 }
 
-function playLive(it, list) {
+// Beste Variante desselben Senders (gleiche Sprache): höchste gemessene bzw. angegebene Qualität, die flüssig läuft.
+// Gestörte (rote) und hakende Varianten zählen nicht; "Maximale Auflösung" in den Einstellungen gilt.
+// Schlüssel "gleicher Sender, gleiche Sprache". Ohne lesbaren Namen (z. B. arabische Schrift) zählt jeder Eintrag für sich.
+const variantKey = x => { const k = x._ck !== undefined ? x._ck : (x._ck = chanKey(x.name)); return k ? k + '|' + (x.lang || '') : 'id' + x.id; };
+// Varianten je Sender, einmal pro geladener Liste aufgebaut (schnelles Umschalten auch bei sehr vielen Sendern)
+let variantIdx = { src: null, map: null };
+function variantsOf(it) {
+  const all = ITEMS.live;
+  if (!all) return [it];
+  if (variantIdx.src !== all) {
+    const map = new Map();
+    for (const x of all) { const k = variantKey(x); if (!map.has(k)) map.set(k, []); map.get(k).push(x); }
+    variantIdx = { src: all, map };
+  }
+  return variantIdx.map.get(variantKey(it)) || [it];
+}
+const variantOk = x => chanStatus(x.id) !== 'r' && !(QSTAT[x.id] && qShaky(QSTAT[x.id]));
+// Beste Variante desselben Senders (gleiche Sprache): höchste gemessene bzw. angegebene Qualität, die flüssig läuft.
+// Gestörte (rote) und hakende Varianten zählen nicht; "Maximale Auflösung" in den Einstellungen gilt.
+function bestVariant(it) {
+  const same = variantsOf(it).concat(variantsOf(it).includes(it) ? [] : [it]);
+  if (same.length < 2) return it;
+  const good = same.filter(variantOk);
+  const best = byQuality(capVariants(good.length ? good : same))[0];
+  if (!best || best === it) return it;
+  const capOk = capVariants([it]).length && (!maxRes || qualityOf(it).rank <= maxRes + 0.5);
+  // wechseln, wenn die gewählte gestört/zu hoch ist oder die andere deutlich besser
+  return !variantOk(it) || !capOk || qualityOf(best).rank >= qualityOf(it).rank + 0.5 ? best : it;
+}
+// Umschalten (hoch/runter, Senderliste): je Sender nur ein Eintrag statt aller Varianten
+function zapList(list, target) {
+  const out = [], pos = new Map(), score = new Map();
+  const sc = x => (variantOk(x) ? 10 : 0) + (!maxRes || qualityOf(x).rank <= maxRes + 0.5 ? 5 : 0) + qualityOf(x).rank;
+  for (const x of list) {
+    const k = variantKey(x), v = sc(x);
+    if (!pos.has(k)) { pos.set(k, out.length); out.push(x); score.set(k, v); }
+    else if (v > score.get(k)) { out[pos.get(k)] = x; score.set(k, v); }
+  }
+  const tk = variantKey(target);
+  if (pos.has(tk)) out[pos.get(tk)] = target; else out.push(target);
+  return out;
+}
+function playLive(it, list, opts) {
   list = (list || [it]).filter(x => x.kind === 'live');
   if (!list.includes(it)) list = [it];
+  // App: automatisch die beste flüssige Variante (außer beim automatischen Ersatz nach einer Störung)
+  const picked = it;
+  if (APP && !(opts && opts.exact)) it = bestVariant(it);
+  list = zapList(list, it);
   if (nowPlaying && nowPlaying.live && nowPlaying.it !== it && chanKey(nowPlaying.it.name) !== chanKey(it.name))
     prevLive = { it: nowPlaying.it, list: nowPlaying.list };
   endLive();
@@ -2244,6 +2293,7 @@ function playLive(it, list) {
   startStream({ ts: px(raw('ts')), m3u8: px(raw('m3u8')), rawTs: raw('ts'), rawM3u8: raw('m3u8'), direct: abs(px(raw('ts'))) }, true, it.name);
   sendChannels();
   loadEpg(it);
+  if (it !== picked) { const l = qualityOf(it).label; if (l) setTimeout(() => pnote('Beste verfügbare Qualität: ' + l), 1500); }
 }
 
 const matchBest = new Set();   // Sender, die laut Programm gerade das Spiel des Lieblingsvereins zeigen
@@ -2265,7 +2315,7 @@ function failover(msg) {
     const lbl = qualityOf(next).label;
     pnote(next.name === np.it.name ? `${np.it.name} ist gestört. Weiter auf einer anderen Variante${lbl ? ' (' + lbl + ')' : ''}.`
                                    : `${np.it.name} ist gestört. Weiter auf ${next.name}.`);
-    playLive(next, list);
+    playLive(next, list, { exact: true });
     nowPlaying.tried = tried;
   }).catch(() => window.__player.error(msg));
 }
@@ -2304,14 +2354,18 @@ function playVod(e, at) {
   openPlayer(e.name, e.sub);
   $('#pPrev').hidden = $('#pNext').hidden = true;
   startStream({ url: px(vodRaw(e)), rawUrl: vodRaw(e), direct: abs(px(vodRaw(e))) }, false, e.name);
+  // Ende: Fortschritt löschen. Die nächste Folge startet nur, wenn man im Abspann „Nächste Folge“ drückt.
   const onEnd = () => {
     if (nowPlaying) nowPlaying.done = true;
     const r = resumes(); delete r[e.key]; store.set('resume', r);
-    if (e.kind === 'ep') nextEpisode(e);
+    markEpisodeDone(e);
+    if (e.kind === 'ep' && !APP) nextEpisode(e);
   };
+
   if (nowPlaying) nowPlaying.endHandler = onEnd;
   video.onended = onEnd;
   announceNext(e);
+  sendIntro(e);
 }
 
 function playMovie(it) {
@@ -2333,10 +2387,47 @@ function playEpisode(series, ep, season) {
   playVod(e, (resumeOf(e.key) || {}).t);
 }
 
+// „Intro überspringen“: Die App lernt das Intro einer Serie, wenn man es einmal per Pfeiltaste überspringt.
+// Ab der nächsten Folge zeigt der Player dort den Knopf (OK springt ans Ende des Intros).
+function learnIntro(np, from, to) {
+  if (!np || np.live || !np.e || np.e.kind !== 'ep' || !(to > from)) return;
+  const all = store.get('intros', {}) || {}, old = all[np.e.seriesId];
+  const near = (a, s, e) => a && Math.abs(a.s - s) < 45 && Math.abs(a.e - e) < 45;
+  const avg = (a, n) => ({ s: Math.round((a.s + from) / 2), e: Math.round((a.e + to) / 2), n, ts: Date.now() });
+  // Der Knopf erscheint erst, wenn an derselben Stelle in zwei Folgen gesprungen wurde (n >= 2).
+  // Ein einzelner anderer Sprung (z. B. über eine Szene) ändert ein bestätigtes Intro nicht, er wird nur vorgemerkt.
+  if (near(old, from, to)) all[np.e.seriesId] = avg(old, (old.n || 1) + 1);
+  else if (old && old.cand && near(old.cand, from, to)) all[np.e.seriesId] = avg(old.cand, 2);
+  else if (old && old.n >= 2) old.cand = { s: Math.round(from), e: Math.round(to) }, old.ts = Date.now();
+  else all[np.e.seriesId] = { s: Math.round(from), e: Math.round(to), n: 1, ts: Date.now() };
+  const ks = Object.keys(all); if (ks.length > 300) ks.sort((a, b) => all[a].ts - all[b].ts).slice(0, 50).forEach(k => delete all[k]);
+  store.set('intros', all);
+}
+function sendIntro(e) {
+  if (!APP || e.kind !== 'ep' || !window.NativePlayer.intro) return;
+  const x = (store.get('intros', {}) || {})[e.seriesId];
+  if (x && x.n >= 2 && x.e > x.s) { try { window.NativePlayer.intro(x.s, x.e); } catch (err) {} }
+}
+// zu Ende geschaute Folge merken: „Abspielen“ bei der Serie macht mit der nächsten weiter
+function markEpisodeDone(e) {
+  if (!e || e.kind !== 'ep') return;
+  const sl = store.get('seriesLast', {}) || {};
+  if (sl[e.seriesId] && String(sl[e.seriesId].id) === String(e.id)) return;
+  sl[e.seriesId] = { id: e.id, ts: Date.now() };
+  const ks = Object.keys(sl); if (ks.length > 300) ks.sort((a, b) => sl[a].ts - sl[b].ts).slice(0, 50).forEach(k => delete sl[k]);
+  store.set('seriesLast', sl);
+}
 async function playSeriesStart(it) {
   const last = Object.values(resumes()).filter(e => String(e.seriesId) === String(it.id)).sort((a, b) => b.ts - a.ts)[0];
-  if (last) return playVod(last, last.t);
+  const seen = (store.get('seriesLast', {}) || {})[it.id];
+  // angefangene Folge fortsetzen (sofern sie neuer ist als die zuletzt zu Ende gesehene)
+  if (last && (!seen || last.ts > seen.ts)) return playVod(last, last.t);
   try {
+    // zuletzt gesehene Folge ist zu Ende: mit der nächsten weitermachen
+    if (seen) {
+      const n = await findNext({ seriesId: it.id, id: seen.id, name: it.name, img: it.img, cat: it.cat, genre: it.genre });
+      if (n) return playEpisode(n.series, n.ep, n.s);
+    }
     const d = await getSeriesInfo(it.id);
     const s = Object.keys(d.episodes || {}).sort((a, b) => a - b)[0];
     if (!s) return toast('Keine Folgen gefunden.');
@@ -2380,7 +2471,7 @@ function saveProgress(force) {
   // wirklich geschaut (15 Minuten oder die Hälfte): Kategorie zählt stärker
   if (!np.credited && (t > 900 || t / d > 0.5)) { np.credited = true; bumpCat(vodKind(np.e), np.e.cat, 3, np.e.genre); }
   const r = resumes();
-  if (t / d > 0.95) delete r[np.e.key];
+  if (t / d > 0.95) { delete r[np.e.key]; markEpisodeDone(np.e); }
   else if (t > 10) r[np.e.key] = { ...np.e, t, d, ts: now };
   const keys = Object.keys(r).sort((a, b) => r[b].ts - r[a].ts);
   keys.slice(50).forEach(k => delete r[k]);
@@ -2530,10 +2621,7 @@ $('#mPrefs').onclick = () => {
 };
 /* ---------- Einstellungen (beim ersten Start und über das Menü) ---------- */
 let sProbe = 'on';
-let setupFirst = false, sLangs = [], sRes = 0, sLite = 'auto', sAfr = 'on', sBoot = 'off', bootWas = 'off', bootPending = false;
-const BOOT_OPTS = [['on', 'An'], ['off', 'Aus']];
-function bootState() { try { return APP && window.NativePlayer.autostartState ? window.NativePlayer.autostartState() : 'none'; } catch (e) { return 'none'; } }
-const BOOT_MANUAL = 'Bitte am Stick erlauben: Einstellungen → Apps → Spezieller App-Zugriff → Über anderen Apps einblenden → IPFLIX → an.';
+let setupFirst = false, sLangs = [], sRes = 0, sLite = 'auto', sAfr = 'on';
 const AFR_OPTS = [['on', 'Anpassen (flüssiger)'], ['off', 'Nicht ändern']];
 const RES_OPTS = [[0, 'Automatisch'], [4, '4K'], [3, 'Full HD'], [2, 'HD']];
 const LITE_OPTS = [['auto', 'Automatisch'], ['on', 'Sparmodus an'], ['off', 'Volle Effekte']];
@@ -2577,12 +2665,6 @@ function showSetup(firstRun) {
   chipRow('#resChips', RES_OPTS, v => +v === sRes, v => { sRes = +v; });
   chipRow('#liteChips', LITE_OPTS, v => v === sLite, v => { sLite = v; });
   chipRow('#afrChips', AFR_OPTS, v => v === sAfr, v => { sAfr = v; });
-  const bs = bootState();
-  $('#bootGroup').hidden = bs === 'none';
-  bootWas = bs; sBoot = bs === 'off' || bs === 'none' ? 'off' : 'on';
-  $('#bootHint').hidden = bs !== 'perm';
-  $('#bootHint').textContent = bs === 'perm' ? 'Die Erlaubnis fehlt noch. ' + BOOT_MANUAL : '';
-  chipRow('#bootChips', BOOT_OPTS, v => v === sBoot, v => { sBoot = v; });
   syncChips();
   $('#teamIn').focus();
 }
@@ -2621,20 +2703,7 @@ $('#setupForm').onsubmit = e => {
   if (nk !== tmdbKey) { tmdbKey = nk; store.set('tmdbKey', tmdbKey); for (const k in trailerMemo) delete trailerMemo[k]; }
   store.set('setupDone', true);
   if (langChanged) { langMiss.clear(); clearCache(); }
-  let msg = 'Einstellungen gespeichert.', sticky = false;
-  if (bootWas !== 'none' && (sBoot === 'on') !== (bootWas !== 'off')) {
-    let r = 'off';
-    try { r = window.NativePlayer.autostart(sBoot === 'on'); } catch (e) {}
-    bootPending = r === 'perm' || r === 'manual';
-    if (r === 'on') msg = 'IPFLIX startet jetzt beim Einschalten.';
-    else if (r === 'perm') msg = 'Fast fertig: Bitte bei IPFLIX „Über anderen Apps einblenden“ erlauben, dann mit Zurück hierher.';
-    else if (r === 'manual') { msg = BOOT_MANUAL; sticky = true; }
-    else if (r === 'off') msg = 'Autostart ist aus.';
-  } else if (sBoot === 'on' && bootWas === 'perm') {
-    bootPending = true;
-    try { if (window.NativePlayer.autostart(true) === 'manual') { msg = BOOT_MANUAL; sticky = true; } } catch (e) {}
-  }
-  toast(msg, sticky);
+  toast('Einstellungen gespeichert.');
   closeSetup();
 };
 $('#mSetup').onclick = () => showSetup(false);

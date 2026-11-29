@@ -91,6 +91,16 @@ class MainActivity : AppCompatActivity() {
   // nächste Folge: Hinweis mit Countdown in den letzten Sekunden
   private var nextLabel = ""
   private lateinit var nextView: TextView
+  private lateinit var nextFill: android.graphics.drawable.ClipDrawable
+  private var nextDismissed = false
+  // Intro überspringen (gelernt): Zeitfenster der Serie in ms
+  private lateinit var introView: TextView
+  private var introS = 0L; private var introE = 0L; private var introDismissed = false
+  private var skipFromMs = -1L
+  // Schlaf-Timer: Ende als uptimeMillis (0 = aus)
+  private var sleepAt = 0L
+  private var sleepWarned = false
+  private val NEXT_SECS = 40
   // Ausfallsicherheit: Adressen dieses Senders (HLS, TS), Wiederholversuche, Hänger-Erkennung
   private var urls = listOf<String>()
   private var urlIdx = 0
@@ -115,6 +125,8 @@ class MainActivity : AppCompatActivity() {
   private val syncMeter = SyncMeter { syncSink }
   private var avOffsetMs = 0
   private var syncTest = false
+  @Volatile private var playSeq = 0
+  private var shownSeq = 0
   // ---------- Eingebauter Browser (z. B. YouTube-Suche nach einem Trailer) ----------
   private var browser: WebView? = null
   private fun openBrowser(url: String) {
@@ -430,13 +442,28 @@ class MainActivity : AppCompatActivity() {
     }
     trackPanel.addView(trackList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     overlay.addView(trackPanel, FrameLayout.LayoutParams(dp(380), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
+    // "Nächste Folge" wie bei Netflix: heller Knopf, der sich während des Countdowns von links weiß füllt
+    nextFill = android.graphics.drawable.ClipDrawable(
+      GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(Color.WHITE) }, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
     nextView = TextView(this).apply {
       setTextColor(Color.BLACK); textSize = 18f
-      setPadding(dp(22), dp(14), dp(22), dp(14))
-      background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(Color.WHITE) }
+      setPadding(dp(24), dp(14), dp(24), dp(14))
+      background = android.graphics.drawable.LayerDrawable(arrayOf(
+        GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(0xFFB3B3B3.toInt()) }, nextFill))
       visibility = View.GONE
     }
     overlay.addView(nextView, FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+      bottomMargin = dp(110); rightMargin = dp(48)
+    })
+    introView = TextView(this).apply {
+      setTextColor(Color.WHITE); textSize = 18f; text = "Intro überspringen  ›"
+      typeface = android.graphics.Typeface.DEFAULT_BOLD
+      setPadding(dp(24), dp(14), dp(24), dp(14))
+      background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(0xB3000000.toInt()); setStroke(dp(2), Color.WHITE) }
+      visibility = View.GONE
+    }
+    overlay.addView(introView, FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
       bottomMargin = dp(110); rightMargin = dp(48)
     })
@@ -627,6 +654,8 @@ class MainActivity : AppCompatActivity() {
         override fun onAvailable(network: Network) {
           main.post {
             val p = player ?: return@post
+            // nur im Vordergrund (im Hintergrund ist Live absichtlich getrennt)
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@post
             if (overlay.visibility == View.VISIBLE && (p.playerError != null || p.playbackState != Player.STATE_READY)) {
               retryTask?.let { main.removeCallbacks(it) }; retryTask = null
               attempts = 0; showStatus("Verbindung wird wiederhergestellt …"); reload()
@@ -767,7 +796,7 @@ class MainActivity : AppCompatActivity() {
           recover(null)
         } else {
           val tok = playToken
-          runJs("window.__player&&__player.ended&&__player.ended()")
+          runJs("window.__player&&__player.ended&&__player.ended($shownSeq)")
           // Spielt die Oberflaeche nichts Neues an (z. B. Film zu Ende), Player schliessen.
           main.postDelayed({
             if (playToken == tok && player?.playbackState == Player.STATE_ENDED) {
@@ -812,7 +841,7 @@ class MainActivity : AppCompatActivity() {
     if (isLive || overlay.visibility != View.VISIBLE) return
     val pos = p.currentPosition / 1000.0
     val dur = if (p.duration > 0) p.duration / 1000.0 else 0.0
-    if (pos > 0) runJs("window.__player&&__player.time&&__player.time($pos,$dur)")
+    if (pos > 0) runJs("window.__player&&__player.time&&__player.time($pos,$dur,$shownSeq)")
   }
 
   // Bevorzugte Tonspur/Untertitel nach den gewaehlten Sprachen (z. B. Deutsch vor Tuerkisch)
@@ -844,8 +873,12 @@ class MainActivity : AppCompatActivity() {
         mi.totalMem in 1..1_600_000_000L
       } catch (e: Exception) { false }
     }
-    @JavascriptInterface fun play(url: String, live: Boolean, title: String, startSec: Int, alt: String) {
-      main.post { showPlayer(url, live, title, startSec, alt) }
+    @JavascriptInterface fun play(url: String, live: Boolean, title: String, startSec: Int, alt: String): Int {
+      // Nummer dieses Startbefehls: Positionsmeldungen tragen sie, damit eine späte Meldung des vorigen Titels
+      // nicht für den neuen gilt (sonst z. B. neue Folge fälschlich als "gesehen")
+      val seq = ++playSeq
+      main.post { shownSeq = seq; showPlayer(url, live, title, startSec, alt) }
+      return seq
     }
     // Adresse des Anbieters vorab auflösen (DNS), damit der erste Sender schneller startet
     @JavascriptInterface fun warm(url: String) {
@@ -865,15 +898,6 @@ class MainActivity : AppCompatActivity() {
     }
     @JavascriptInterface fun syncStats(): String = syncMeter.last
     @JavascriptInterface fun afr(on: Boolean) { main.post { afrEnabled = on; if (!on) restoreMode() } }
-    // Beim Einschalten starten: "on", "off", oder "perm" (Erlaubnis fehlt noch)
-    @JavascriptInterface fun autostartState(): String =
-      if (!AutoStart.enabled(this@MainActivity)) "off" else if (AutoStart.allowed(this@MainActivity)) "on" else "perm"
-    @JavascriptInterface fun autostart(on: Boolean): String {
-      AutoStart.set(this@MainActivity, on)
-      if (!on) return "off"
-      if (AutoStart.allowed(this@MainActivity)) return "on"
-      return if (openOverlaySettings()) "perm" else "manual"
-    }
     @JavascriptInterface fun stop() { main.post { hidePlayer() } }
     // Senderliste: [[Nummer, Name, Variante], ...], aktuelle Position, Name des vorherigen Senders
     @JavascriptInterface fun channels(json: String, idx: Int, prev: String) {
@@ -889,6 +913,8 @@ class MainActivity : AppCompatActivity() {
     }
     @JavascriptInterface fun notice(text: String) { main.post { if (overlay.visibility == View.VISIBLE) notice(text, 5000) } }
     @JavascriptInterface fun next(label: String) { main.post { nextLabel = label } }
+    // gelerntes Intro dieser Serie (Sekunden): Knopf "Intro überspringen" in diesem Bereich
+    @JavascriptInterface fun intro(startSec: Int, endSec: Int) { main.post { if (endSec > startSec) { introS = startSec * 1000L; introE = endSec * 1000L } } }
     @JavascriptInterface fun voice(lang: String) { main.post { startVoice(lang) } }
     @JavascriptInterface fun subtitle(text: String) {
       main.post {
@@ -932,7 +958,8 @@ class MainActivity : AppCompatActivity() {
     playerView.requestFocus()
     showInfo(6000)
     main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000)
-    hideChannels(); hideTracks(); nextLabel = ""; nextView.visibility = View.GONE
+    hideChannels(); hideTracks(); nextLabel = ""; nextView.visibility = View.GONE; nextDismissed = false
+    introS = 0; introE = 0; introDismissed = false; introView.visibility = View.GONE; skipFromMs = -1
     // jeder neue Titel startet ohne Untertitel (nur erzwungene); eine Auswahl gilt nur für den laufenden Titel
     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
       .clearOverridesOfType(C.TRACK_TYPE_TEXT).clearOverridesOfType(C.TRACK_TYPE_AUDIO)
@@ -950,7 +977,15 @@ class MainActivity : AppCompatActivity() {
     if (ms > 0) main.postDelayed(hideInfo, ms)
   }
 
-  private val endSkip = Runnable { skipActive = false; skipSum = 0; skipView.visibility = View.GONE }
+  private val endSkip = Runnable {
+    // vorwärts über den Anfang gesprungen (20 s bis gut 3 Min., innerhalb der ersten 8 Min.): vermutlich das Intro
+    val p = player
+    if (p != null && skipActive && !isLive && skipDir > 0 && skipFromMs in 0..(8 * 60_000L)) {
+      val to = p.currentPosition
+      if (to - skipFromMs in 20_000L..200_000L) runJs("window.__player&&__player.skipped&&__player.skipped(${skipFromMs / 1000},${to / 1000})")
+    }
+    skipActive = false; skipSum = 0; skipFromMs = -1; skipView.visibility = View.GONE
+  }
   // In den Knöpfen der Steuerleiste bewegen (Zahnrad: Tonspur/Untertitel)
   private fun focusButtons() {
     playerView.showController()
@@ -958,7 +993,7 @@ class MainActivity : AppCompatActivity() {
   }
   private fun skip(dir: Int, sec: Int = 10) {
     val p = player ?: return
-    if (!skipActive || skipDir != dir) { skipSum = 0 }
+    if (!skipActive || skipDir != dir) { skipSum = 0; skipFromMs = p.currentPosition }
     skipActive = true; skipDir = dir
     val dur = if (p.duration > 0) p.duration else Long.MAX_VALUE
     val target = (p.currentPosition + dir * sec * 1000L).coerceIn(0L, maxOf(0L, dur - 1_000L))
@@ -1024,7 +1059,7 @@ class MainActivity : AppCompatActivity() {
 
   // ---------- Untertitel / Tonspur ----------
   private fun langName(code: String?): String {
-    if (code.isNullOrEmpty() || code == "und") return "Unbekannt"
+    if (code.isNullOrEmpty() || code == "und") return "Standard"
     return try { java.util.Locale(code).getDisplayLanguage(java.util.Locale.GERMAN).replaceFirstChar { it.uppercase() } } catch (e: Exception) { code }
   }
   private fun showTracks(type: Int) {
@@ -1060,10 +1095,14 @@ class MainActivity : AppCompatActivity() {
       }
     }
     if (type == C.TRACK_TYPE_TEXT && !anySelected) sel = 0
-    if (rows.size <= (if (type == C.TRACK_TYPE_TEXT) 1 else 0)) {
-      notice(if (type == C.TRACK_TYPE_TEXT) "Dieser Titel hat keine Untertitel." else "Nur eine Tonspur vorhanden.", 3000); return
+    if (type == C.TRACK_TYPE_TEXT && rows.size <= 1) { notice("Dieser Titel hat keine Untertitel.", 3000); return }
+    if (type == C.TRACK_TYPE_AUDIO) {
+      // Zahnrad: Tonspuren und Schlaf-Timer
+      if (rows.isEmpty()) { rows += "Tonspur: Standard"; acts += {} }
+      rows += "☾  " + sleepLabel(); acts += { setSleep(0) }
+      for (m in intArrayOf(30, 60, 90, 120)) { rows += "☾  Schlaf-Timer: $m Minuten"; acts += { setSleep(m) } }
     }
-    trackTitle.text = if (type == C.TRACK_TYPE_TEXT) "Untertitel" else "Tonspur"
+    trackTitle.text = if (type == C.TRACK_TYPE_TEXT) "Untertitel" else "Tonspur & Schlaf-Timer"
     trackActions = acts
     val chosen = sel
     trackList.adapter = object : android.widget.BaseAdapter() {
@@ -1093,15 +1132,58 @@ class MainActivity : AppCompatActivity() {
     override fun run() {
       if (overlay.visibility != View.VISIBLE) return
       val p = player
+      if (p != null && !isLive && introE > 0 && !introDismissed) {
+        val pos = p.currentPosition
+        introView.visibility = if (pos in (introS - 3000)..(introE - 4000) && nextView.visibility != View.VISIBLE) View.VISIBLE else View.GONE
+      } else if (introView.visibility == View.VISIBLE) introView.visibility = View.GONE
       if (p != null && nextLabel.isNotEmpty() && !isLive && p.duration > 0) {
         val left = (p.duration - p.currentPosition) / 1000
-        if (left in 0..20 && p.playbackState != Player.STATE_ENDED) {
-          nextView.text = "Nächste Folge in $left s  ·  $nextLabel\nOK = jetzt ansehen"
+        // im Abspann (letzte 40 s): Knopf mit Countdown. OK startet die nächste Folge, sonst endet die Folge normal.
+        if (left in 0..NEXT_SECS && !nextDismissed && p.playbackState != Player.STATE_ENDED && p.duration > 3 * 60_000) {
+          val head = "▶  Nächste Folge  ·  $left s"
+          val sp = android.text.SpannableString(head + "\n" + nextLabel)
+          sp.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, head.length, 0)
+          sp.setSpan(android.text.style.RelativeSizeSpan(0.75f), head.length + 1, sp.length, 0)
+          nextView.text = sp
+          nextFill.level = (((NEXT_SECS - left).coerceIn(0, NEXT_SECS.toLong()) * 10000) / NEXT_SECS).toInt()
           nextView.visibility = View.VISIBLE
         } else nextView.visibility = View.GONE
       }
       main.postDelayed(this, 1000)
     }
+  }
+
+  // ---------- Schlaf-Timer ----------
+  private fun setSleep(min: Int) {
+    main.removeCallbacks(sleepTick); sleepWarned = false
+    sleepAt = if (min > 0) SystemClock.uptimeMillis() + min * 60_000L else 0L
+    notice(if (min > 0) "Schlaf-Timer: Wiedergabe endet in $min Minuten." else "Schlaf-Timer aus.", 3000)
+    if (min > 0) main.postDelayed(sleepTick, 5000)
+  }
+  private val sleepTick: Runnable = object : Runnable {
+    override fun run() {
+      if (sleepAt == 0L) return
+      val left = sleepAt - SystemClock.uptimeMillis()
+      if (left <= 0) {
+        sleepAt = 0; sleepWarned = false
+        if (overlay.visibility == View.VISIBLE) {
+          reportTime(); hidePlayer()
+          runJs("window.__player&&__player.back&&__player.back()")
+          runJs("window.__player&&__player.slept&&__player.slept()")
+        }
+        return
+      }
+      if (left <= 60_000 && !sleepWarned && overlay.visibility == View.VISIBLE) {
+        sleepWarned = true
+        notice("Schlaf-Timer: Wiedergabe endet in 1 Minute. Beliebige Taste = 15 Minuten länger.", 15_000)
+      }
+      main.postDelayed(this, if (left <= 70_000) 1000 else 5000)
+    }
+  }
+  private fun sleepLabel(): String {
+    if (sleepAt == 0L) return "Schlaf-Timer: aus"
+    val m = ((sleepAt - SystemClock.uptimeMillis()) / 60_000L).coerceAtLeast(0) + 1
+    return "Schlaf-Timer: noch $m Min."
   }
 
   private fun endSyncTest() {
@@ -1114,11 +1196,13 @@ class MainActivity : AppCompatActivity() {
   private fun hidePlayer() {
     reportQuality(true)
     endSyncTest()
+    if (sleepAt > 0) { sleepAt = 0; sleepWarned = false; main.removeCallbacks(sleepTick) }
     playerOpen = false
     qUrl = ""
     playToken++
     main.removeCallbacks(endSkip); endSkip.run()
     hideChannels(); hideTracks(); nextView.visibility = View.GONE; nextLabel = ""; main.removeCallbacks(nextTick)
+    introView.visibility = View.GONE; introE = 0
     retryTask?.let { main.removeCallbacks(it) }; retryTask = null
     main.removeCallbacks(watchdog); showStatus(null)
     // Bildrate erst nach einer Minute ohne Wiedergabe zurückstellen: beim Umschalten kein erneutes Schwarzbild
@@ -1142,7 +1226,7 @@ class MainActivity : AppCompatActivity() {
       if (p != null && p.isPlaying && !isLive) {
         val pos = p.currentPosition / 1000.0
         val dur = if (p.duration > 0) p.duration / 1000.0 else 0.0
-        runJs("window.__player&&__player.time&&__player.time($pos,$dur)")
+        if (shownSeq == playSeq) runJs("window.__player&&__player.time&&__player.time($pos,$dur,$shownSeq)")
       }
       main.postDelayed(this, 5000)
     }
@@ -1178,6 +1262,14 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
       }
       val p = player
+      // Schlaf-Timer läuft gleich ab: jede Taste verlängert um 15 Minuten
+      if (sleepWarned && sleepAt > 0 && down) {
+        if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_MEDIA_STOP) { sleepAt = 0; sleepWarned = false; showStatus(null) }
+        else {
+          if (event.repeatCount == 0) { sleepAt = SystemClock.uptimeMillis() + 15 * 60_000L; sleepWarned = false; notice("Schlaf-Timer um 15 Minuten verlängert.", 3000) }
+          return true
+        }
+      }
       // Ton-Test: links/rechts verschiebt den Ton in 10-ms-Schritten, hoch/runter in 50 ms
       if (syncTest) {
         val step = when (k) { KeyEvent.KEYCODE_DPAD_LEFT -> -10; KeyEvent.KEYCODE_DPAD_RIGHT -> 10; KeyEvent.KEYCODE_DPAD_DOWN -> -50; KeyEvent.KEYCODE_DPAD_UP -> 50; else -> 0 }
@@ -1196,6 +1288,21 @@ class MainActivity : AppCompatActivity() {
       val skipping = skipActive && !isLive && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
       val inButtons = ctrl && f != null && f !== playerView && !skipping     // Nutzer bewegt sich in den Knöpfen (z. B. Zahnrad für Tonspur)
       val first = down && event.repeatCount == 0
+      // "Nächste Folge" / "Intro überspringen" sichtbar: OK gilt diesem Knopf, auch wenn die Leiste gerade
+      // eingeblendet ist (außer man hat dort bewusst einen anderen Knopf als Play/Pause gewählt)
+      val okKey0 = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
+      val onDefault = f == null || f === playerView || f.id == androidx.media3.ui.R.id.exo_play_pause || !ctrl
+      if (okKey0 && !down && swallowOkUp && trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) { swallowOkUp = false; return true }
+      if (okKey0 && onDefault && trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) {
+        if (introView.visibility == View.VISIBLE && p != null) {
+          if (first) { introView.visibility = View.GONE; introDismissed = true; p.seekTo(introE); playerView.hideController(); swallowOkUp = true }
+          return true
+        }
+        if (nextView.visibility == View.VISIBLE) {
+          if (first) { nextView.visibility = View.GONE; nextLabel = ""; swallowOkUp = true; reportTime(); runJs("window.__player&&__player.next&&__player.next()") }
+          return true
+        }
+      }
       if (DEBUG_LOG) android.util.Log.d("IPFLIX", "key=$k down=$down list=${chanPanel.visibility} focus=${window.currentFocus?.javaClass?.simpleName} ctrl=$ctrl inButtons=$inButtons")
       // Untertitel-/Tonspur-Menü offen: Android bewegt die Auswahl; Zurück schließt es
       if (trackPanel.visibility == View.VISIBLE) {
@@ -1224,6 +1331,8 @@ class MainActivity : AppCompatActivity() {
       }
       if (isLive && k == KeyEvent.KEYCODE_LAST_CHANNEL) { if (first) runJs("window.__player&&__player.prev&&__player.prev()"); return true }
       if (k == KeyEvent.KEYCODE_BACK) {
+        if (first && !inButtons && nextView.visibility == View.VISIBLE) { nextDismissed = true; nextView.visibility = View.GONE; return true }
+        if (first && !inButtons && introView.visibility == View.VISIBLE) { introDismissed = true; introView.visibility = View.GONE; return true }
         if (first) {
           if (inButtons) { playerView.hideController(); playerView.requestFocus() }   // PlayerView selbst, nicht ein Knopf
           else { reportTime(); hidePlayer(); runJs("window.__player&&__player.back&&__player.back()") }
@@ -1304,11 +1413,6 @@ class MainActivity : AppCompatActivity() {
         KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (first) { p?.pause(); playerView.showController() }; return true }
       }
       if (isOk) {
-        // Countdown "Nächste Folge" sichtbar: OK startet sie sofort
-        if (first && nextView.visibility == View.VISIBLE && k != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-          nextView.visibility = View.GONE; nextLabel = ""
-          runJs("window.__player&&__player.next&&__player.next()"); return true
-        }
         // OK: Live = Senderliste öffnen; Filme = Pause/Weiter
         if (first && p != null) {
           if (isLive && !ctrl && k != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { swallowOkUp = true; showChannels() }
@@ -1346,31 +1450,16 @@ class MainActivity : AppCompatActivity() {
   override fun onStop() {
     super.onStop()
     main.removeCallbacks(restoreLater); restoreMode()   // App verlassen: Fernseher wieder auf die normale Bildrate
+    // Live im Hintergrund (Home-Taste, Fernseher aus): Verbindung zum Anbieter freigeben (oft nur eine erlaubt).
+    // Beim Zurückkommen verbindet onResume neu.
+    if (isLive && overlay.visibility == View.VISIBLE) { reportQuality(true); qReady = false; qToken = -1; main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null; player?.stop() }
   }
   override fun onResume() {
     super.onResume()
-    AutoStart.startWatcher(this)
     runJs("window.__player&&__player.shown&&__player.shown()")
     val p = player
     // Live nach der Rückkehr frisch verbinden (die alte Verbindung ist oft schon weg)
-    if (p != null && isLive && overlay.visibility == View.VISIBLE) reload()
-  }
-
-  // Einstellungsseite „Über anderen Apps einblenden“ für IPFLIX öffnen (nötig für den Autostart)
-  private fun openOverlaySettings(): Boolean {
-    if (android.os.Build.VERSION.SDK_INT < 23) return true
-    val uri = android.net.Uri.parse("package:$packageName")
-    val tries = listOf(
-      Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri),
-      Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
-      Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
-    for (i in tries) {
-      try {
-        if (i.resolveActivity(packageManager) == null) continue
-        startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true
-      } catch (e: Exception) {}
-    }
-    return false
+    if (p != null && isLive && overlay.visibility == View.VISIBLE) { reload(); main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000) }
   }
 
   // ---------- Sprachsuche ----------
