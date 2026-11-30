@@ -23,8 +23,8 @@ android {
     applicationId = "com.ipflix.app"
     minSdk = 21
     targetSdk = 34
-    versionCode = 23
-    versionName = "4.0"
+    versionCode = 24
+    versionName = "4.1"
   }
   buildTypes {
     getByName("release") {

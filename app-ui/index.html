@@ -611,7 +611,7 @@ const cred = () => `${enc(cfg.user)}/${enc(cfg.pass)}`;
 const px = url => APP ? `/proxy?u=${enc(url)}` : HP ? `/?u=${enc(url)}` : cfg.proxy ? `${cfg.proxy.replace(/\/$/, '')}/?u=${enc(url)}` : url;
 
 // http-Bilder kann eine https-Seite nicht laden, daher über den Proxy
-const imgSrc = u => !u ? '' : APP ? (/^http:/i.test(u) ? `/proxy?u=${enc(u)}` : u) : (!HP && location.protocol === 'https:' && /^http:/i.test(u) && cfg && cfg.proxy)
+const imgSrc = u => !u ? '' : /^http:\/\/image\.tmdb\.org\//i.test(u) ? 'https' + u.slice(4) : APP ? (/^http:/i.test(u) ? `/proxy?u=${enc(u)}` : u) : (!HP && location.protocol === 'https:' && /^http:/i.test(u) && cfg && cfg.proxy)
   ? `${cfg.proxy.replace(/\/$/, '')}/?img=${enc(u)}` : u;
 
 function api(action, extra = '') {
@@ -821,8 +821,24 @@ function langMatch(name, k) {
   if (t.length && L.codes.indexOf(t[0].toUpperCase()) >= 0) return true;
   return L.reBr.test(name) || L.reEnd.test(name);
 }
-const langOf = name => LANG_KEYS.filter(k => langMatch(name, k))[0] || '';
-const itemLang = raw => LANG_KEYS.filter(k => LANGS[k].rePre.test(String(raw || '')))[0] || '';
+// Sprachkürzel ganz vorne ("DE:", "(TR-)", "|GR|", "(S DE)" = Serie Deutsch) hat Vorrang vor Wörtern im Namen:
+// "(S GR) Τουρκική σειρά - Turkish Series" ist griechisch, nicht türkisch. 'x' = andere Sprache, die die App nicht anbietet.
+const FOREIGN_CODES = new Set(['GR', 'GRE', 'ELL', 'HU', 'HUN', 'RO', 'ROU', 'ROM', 'BG', 'BUL', 'CZ', 'CZE', 'SK', 'SVK', 'SE', 'SWE', 'NO', 'NOR',
+  'DK', 'DAN', 'FI', 'FIN', 'IN', 'IND', 'HIN', 'PK', 'IR', 'PER', 'FA', 'AF', 'CN', 'CHN', 'JP', 'JPN', 'KR', 'KOR', 'TH', 'THA', 'VN', 'VIE',
+  'ID', 'MY', 'PH', 'IL', 'HEB', 'UA', 'UKR', 'LT', 'LV', 'EE', 'SI', 'SLO', 'MK', 'MKD', 'AM', 'ARM', 'GE', 'GEO', 'AZ', 'AZE', 'MT', 'IS', 'CY']);
+const CODE_LANG = {};
+LANG_KEYS.forEach(k => LANGS[k].codes.forEach(c => { CODE_LANG[c] = k; }));
+const LEAD_CODE = /^\s*[\[(|]*\s*(?:[A-Za-z]\s+)?([A-Za-z]{2,4})\s*[-\])|:★•]/;
+function explicitLang(name) {
+  const m = LEAD_CODE.exec(String(name || ''));
+  if (!m) return '';
+  const c = m[1].toUpperCase();
+  return CODE_LANG[c] || (FOREIGN_CODES.has(c) ? 'x' : '');
+}
+const langOf = name => { const e = explicitLang(name); return e ? (e === 'x' ? '' : e) : LANG_KEYS.filter(k => langMatch(name, k))[0] || ''; };
+const itemLang = raw => { const e = explicitLang(raw); return e && e !== 'x' ? e : LANG_KEYS.filter(k => LANGS[k].rePre.test(String(raw || '')))[0] || ''; };
+// Eintrag ist ausdrücklich in einer anderen als den gewählten Sprachen ("(GR-) …" in einer gemischten Kategorie)
+const itemForeign = raw => { const e = explicitLang(raw); return !!e && (e === 'x' || langs.indexOf(e) < 0); };
 
 // Gewählte Sprachen ([] = alle). Bisherige Nutzer behalten Deutsch + Türkisch.
 let langs = store.get('langs', null);
@@ -836,7 +852,7 @@ function setLangs(list) {
   const codes = { DE: 1, GER: 1, TR: 1, TUR: 1, AT: 1, EN: 1, FR: 1 };
   langs.forEach(k => LANGS[k].codes.forEach(c => { codes[c] = 1; }));
   const all = Object.keys(codes).join('|');
-  LANG_PREFIX = new RegExp(`^\\s*(?:[\\[(|]+\\s*(?:${BRACKET_CODES})\\s*[-:]?\\s*[\\])|]+|(?:${all})\\s*[-:|★•]+)\\s*`, 'i');
+  LANG_PREFIX = new RegExp(`^\\s*(?:[\\[(|]+\\s*(?:[A-Za-z]\\s+)?(?:${BRACKET_CODES})\\s*[-:]?\\s*[\\])|]+|(?:${all})\\s*[-:|★•]+)\\s*`, 'i');
   const sp = Object.keys(codes).filter(c => SPACE_SAFE.has(c)).join('|');
   CHAN_SPACE = new RegExp(`^(?:${sp})\\s+(?=\\S)`);
   // bevorzugte Tonspur im nativen Player (z. B. Deutsch vor Türkisch)
@@ -846,8 +862,8 @@ setLangs(langs);
 
 const langMiss = new Set();
 const KIND_LABEL = { live: 'Live TV', movie: 'Filmen', series: 'Serien' };
-const catLangOk = name => langs.some(k => langMatch(name, k));
-const itemLangOk = raw => langs.some(k => LANGS[k].rePre.test(String(raw || '')));
+const catLangOk = name => { const e = explicitLang(name); return e ? langs.indexOf(e) >= 0 : langs.some(k => langMatch(name, k)); };
+const itemLangOk = raw => { const e = explicitLang(raw); return e ? langs.indexOf(e) >= 0 : langs.some(k => LANGS[k].rePre.test(String(raw || ''))); };
 
 /* ---------- Sender nach allgemeiner Beliebtheit ----------
    Feste Reihenfolge bekannter Sender (große Vollprogramme zuerst, dann Sport, Nachrichten, Sparten).
@@ -1059,7 +1075,7 @@ async function grouped(k) {
   let items = all;
   if (langs.length) {
     const ok = new Set(cats.filter(c => catLangOk(c.category_name)).map(c => String(c.category_id)));
-    const f = all.filter(it => ok.has(String(it.cat)) || itemLangOk(it.raw));
+    const f = all.filter(it => (ok.has(String(it.cat)) && !itemForeign(it.raw)) || itemLangOk(it.raw));
     if (f.length) items = f;
     else if (all.length && !langMiss.has(k)) {
       langMiss.add(k);
@@ -1719,7 +1735,15 @@ function card(it, o = {}, ctx) {
     return c;
   }
   const fb = el('div', 'fallback', it.name);
-  if (it.img) { const im = lazyImg(it.img, () => im.replaceWith(fb)); c.append(im); } else c.append(fb);
+  // Bild des Anbieters, sonst Hintergrundbild, sonst (mit TMDB-Schlüssel) das Poster von TMDB, sonst der Titel
+  const srcs = [it.img, it.backdrop].filter((x, i, a) => x && a.indexOf(x) === i);
+  const tryTmdb = () => tmdbPoster(it).then(u => { if (u && fb.isConnected) { const im = lazyImg(u, () => {}); fb.replaceWith(im); } });
+  const show = i => {
+    if (i >= srcs.length) { if (!fb.isConnected) c.insertBefore(fb, c.firstChild); tryTmdb(); return; }
+    const im = lazyImg(srcs[i], () => { im.remove(); show(i + 1); });
+    if (fb.isConnected) fb.replaceWith(im); else c.insertBefore(im, c.firstChild);
+  };
+  if (srcs.length) show(0); else { c.append(fb); tryTmdb(); }
   if (o.label) c.append(el('div', 'label', o.label));
   if (o.removing) c.classList.add('removing');
   if (o.progress > 0) {
@@ -1859,6 +1883,18 @@ const pickVideo = list => {
   return v[0] ? v[0].key : '';
 };
 const trailerMemo = {};
+// Poster von TMDB, wenn der Anbieter keins liefert (nur mit Schlüssel; Ergebnis wird gemerkt)
+const posterMemo = {};
+function tmdbPoster(it) {
+  if (!tmdbKey || (it.kind !== 'movie' && it.kind !== 'series')) return Promise.resolve('');
+  const mk = it.kind + it.id;
+  if (posterMemo[mk]) return posterMemo[mk];
+  const kind = it.kind === 'series' ? 'tv' : 'movie';
+  const id = String(it.tmdb || '').replace(/\D/g, '');
+  const lg = filmLang(it) === 'tr' ? 'tr-TR' : 'de-DE';
+  const q = id ? tmdb(`${kind}/${id}?language=${lg}`) : tmdb(`search/${kind}?query=${encodeURIComponent(it.name)}&language=${lg}`).then(r => (r.results || [])[0] || {});
+  return (posterMemo[mk] = q.then(d => d && d.poster_path ? 'https://image.tmdb.org/t/p/w342' + d.poster_path : '').catch(() => ''));
+}
 // Bester Trailer: zuerst in der Sprache des Films (TMDB), dann der des Anbieters, dann Englisch
 async function findTrailer(it, providerRaw, tmdbId, yr) {
   const lg = filmLang(it) === 'tr' ? 'tr' : 'de';
@@ -2342,6 +2378,8 @@ async function loadEpg(it) {
 const vodRaw = e => `${base()}/${e.kind === 'movie' ? 'movie' : 'series'}/${cred()}/${e.id}.${e.ext || 'mp4'}`;
 
 function playVod(e, at) {
+  // vorgemerkte nächste Folge aus „Weiterschauen“: als normale Folge abspielen
+  if (e.upNext) { e = { ...e, sub: String(e.sub || '').replace(/^Nächste Folge: /, '') }; delete e.upNext; }
   bumpCat(vodKind(e), e.cat, 1, e.genre);
   markSeen(e);
   // mkv, avi usw. kann kein iPhone- oder iPad-Browser abspielen: gleich VLC anbieten
@@ -2416,6 +2454,23 @@ function markEpisodeDone(e) {
   sl[e.seriesId] = { id: e.id, ts: Date.now() };
   const ks = Object.keys(sl); if (ks.length > 300) ks.sort((a, b) => sl[a].ts - sl[b].ts).slice(0, 50).forEach(k => delete sl[k]);
   store.set('seriesLast', sl);
+  queueNextEpisode(e);
+}
+// Folge zu Ende: die nächste Folge erscheint unter „Weiterschauen“ (von vorn, ohne Fortschritt)
+async function queueNextEpisode(e) {
+  try {
+    const n = await findNext(e);
+    if (!n) { refreshResumeRow(); return; }
+    const r = resumes();
+    const key = 'e' + n.ep.id;
+    if (r[key]) return;
+    const t = epTitle(n.ep.title, n.ep.episode_num || '');
+    r[key] = { key, kind: 'ep', id: n.ep.id, ext: n.ep.container_extension || 'mp4', name: e.name, img: e.img, seriesId: e.seriesId,
+               season: n.s, cat: e.cat, genre: e.genre, t: 0, d: 1, ts: Date.now() + 1, upNext: true,
+               sub: `Nächste Folge: S${n.s} F${n.ep.episode_num || ''}` + (/^Folge \d+$/.test(t) ? '' : ' · ' + t) };
+    store.set('resume', r);
+    refreshResumeRow();
+  } catch (err) {}
 }
 async function playSeriesStart(it) {
   const last = Object.values(resumes()).filter(e => String(e.seriesId) === String(it.id)).sort((a, b) => b.ts - a.ts)[0];
