@@ -123,7 +123,38 @@ class MainActivity : AppCompatActivity() {
   @Volatile private var syncSink: SyncSink? = null
   private val syncMeter = SyncMeter { syncSink }
   private var avOffsetMs = 0
+  private var subScale = 1f
+  private fun applySubSize() {
+    try { playerView.subtitleView?.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subScale) } catch (e: Exception) {}
+  }
   private var syncTest = false
+  // "Schaust du noch?": nach langer Zeit ohne Tastendruck nachfragen (spart Daten und die Anbieter-Verbindung)
+  private var lastInputAt = SystemClock.uptimeMillis()
+  private var stillAsk = false
+  private var stillAfterMs = 3 * 3600_000L
+  private val stillTick: Runnable = object : Runnable {
+    override fun run() {
+      main.postDelayed(this, 30_000)
+      if (overlay.visibility != View.VISIBLE || syncTest) return
+      val p = player ?: return
+      val idle = SystemClock.uptimeMillis() - lastInputAt
+      if (!stillAsk && p.playWhenReady && idle > stillAfterMs) {
+        stillAsk = true
+        // Live: Verbindung freigeben; Film: anhalten
+        if (isLive) { reportQuality(true); qReady = false; qToken = -1; main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null; p.stop() } else p.pause()
+        showStatus("Schaust du noch?\nOK = weiterschauen  ·  Zurück = beenden")
+      } else if (stillAsk && idle > stillAfterMs + 10 * 60_000L) {
+        // keine Antwort: Player schließen
+        stillAsk = false; showStatus(null); reportTime(); hidePlayer(); runJs("window.__player&&__player.back&&__player.back()")
+      }
+    }
+  }
+  private fun stillAnswer(go: Boolean) {
+    stillAsk = false; showStatus(null)
+    val p = player ?: return
+    if (!go) { reportTime(); hidePlayer(); runJs("window.__player&&__player.back&&__player.back()"); return }
+    if (isLive) { reload(); main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000) } else p.play()
+  }
   @Volatile private var playSeq = 0
   private var shownSeq = 0
   // ---------- Eingebauter Browser (z. B. YouTube-Suche nach einem Trailer) ----------
@@ -580,7 +611,7 @@ class MainActivity : AppCompatActivity() {
     val u = url ?: urls.getOrNull(urlIdx) ?: return
     val pos = p.currentPosition
     if (isLive) p.setMediaItem(MediaItem.fromUri(u)) else p.setMediaItem(MediaItem.fromUri(u), pos)
-    p.prepare(); p.playWhenReady = true
+    p.prepare(); p.playWhenReady = !stillAsk   // bei offener Frage "Schaust du noch?" angehalten lassen
     stallSince = 0; lastBuffered = 0; lastProgress = SystemClock.uptimeMillis(); loadStartAt = lastProgress
   }
 
@@ -660,7 +691,7 @@ class MainActivity : AppCompatActivity() {
           main.post {
             val p = player ?: return@post
             // nur im Vordergrund (im Hintergrund ist Live absichtlich getrennt)
-            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@post
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || stillAsk) return@post
             if (overlay.visibility == View.VISIBLE && (p.playerError != null || p.playbackState != Player.STATE_READY)) {
               retryTask?.let { main.removeCallbacks(it) }; retryTask = null
               attempts = 0; showStatus("Verbindung wird wiederhergestellt …"); reload()
@@ -796,6 +827,7 @@ class MainActivity : AppCompatActivity() {
     override fun onIsPlayingChanged(isPlaying: Boolean) {
       if (isPlaying) {
         runJs("window.__player&&__player.playing&&__player.playing()")
+        if (stillAsk) { stillAsk = false; lastInputAt = SystemClock.uptimeMillis() }
         showStatus(null)
         measureFps()
         startQuality()
@@ -912,6 +944,12 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun avOffset(ms: Int) { main.post { setAvOffset(ms) } }
     // Ton-Test: Testbild mit Blitz und Piepton (exakt gleichzeitig), Versatz mit links/rechts einstellen
     @JavascriptInterface fun syncTest() { main.post { startSyncTest() } }
+    // Untertitel-Größe (1 = normal)
+    @JavascriptInterface fun subSize(f: Float) { main.post { subScale = f.coerceIn(0.5f, 2.5f); applySubSize() } }
+    // nur zum Testen (Debug-Version): "Schaust du noch?" schneller auslösen
+    @JavascriptInterface fun stillAfter(ms: Long) {
+      if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) main.post { stillAfterMs = ms.coerceAtLeast(5_000L) }
+    }
     // Speicherbedarf der App in Bytes: Zwischenspeicher (Bilder, Oberfläche) und gespeicherte Daten (Listen, Einstellungen)
     @JavascriptInterface fun storageInfo(): String {
       val cache = dirSize(cacheDir)
@@ -958,8 +996,12 @@ class MainActivity : AppCompatActivity() {
 
   private fun showPlayer(url: String, live: Boolean, title: String, startSec: Int, alt: String) {
     val p = player ?: return
+    lastInputAt = SystemClock.uptimeMillis(); stillAsk = false
+    main.removeCallbacks(stillTick); main.postDelayed(stillTick, 30_000)
+    applySubSize()
     reportQuality(true)
     endSyncTest()
+    p.setPlaybackSpeed(1f)
     // laufende Senderprüfung sofort beenden: viele Anbieter erlauben nur eine Verbindung
     playerOpen = true
     probeConn?.let { c -> Thread { try { c.disconnect() } catch (e: Exception) {} }.start() }
@@ -1086,7 +1128,7 @@ class MainActivity : AppCompatActivity() {
     if (n.isNotEmpty()) runJs("window.__player&&__player.num&&__player.num($n)")
   }
   private val noticeOff = Runnable { showStatus(null) }
-  private fun notice(t: String, ms: Long = 4000) { showStatus(t); main.removeCallbacks(noticeOff); main.postDelayed(noticeOff, ms) }
+  private fun notice(t: String, ms: Long = 4000) { if (stillAsk) return; showStatus(t); main.removeCallbacks(noticeOff); main.postDelayed(noticeOff, ms) }
 
   // ---------- Untertitel / Tonspur ----------
   private fun langName(code: String?): String {
@@ -1130,10 +1172,19 @@ class MainActivity : AppCompatActivity() {
     if (type == C.TRACK_TYPE_AUDIO) {
       // Zahnrad: Tonspuren und Schlaf-Timer
       if (rows.isEmpty()) { rows += "Tonspur: Standard"; acts += {} }
+      // Wiedergabegeschwindigkeit (nur Filme/Serien; gilt wie bei Netflix nur für diesen Titel)
+      if (!isLive) {
+        val cur = p.playbackParameters.speed
+        for (sp in floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f)) {
+          val lbl = (if (sp == 1f) "1× (normal)" else (sp.toString().replace('.', ',').trimEnd('0').trimEnd(',') + "×"))
+          rows += (if (Math.abs(cur - sp) < 0.01f) "▸  Tempo: " else "    Tempo: ") + lbl
+          acts += { p.setPlaybackSpeed(sp); notice("Tempo: $lbl", 2500) }
+        }
+      }
       rows += "☾  " + sleepLabel(); acts += { setSleep(0) }
       for (m in intArrayOf(30, 60, 90, 120)) { rows += "☾  Schlaf-Timer: $m Minuten"; acts += { setSleep(m) } }
     }
-    trackTitle.text = if (type == C.TRACK_TYPE_TEXT) "Untertitel" else "Tonspur & Schlaf-Timer"
+    trackTitle.text = if (type == C.TRACK_TYPE_TEXT) "Untertitel" else if (isLive) "Tonspur & Schlaf-Timer" else "Ton, Tempo & Schlaf-Timer"
     trackActions = acts
     val chosen = sel
     trackList.adapter = object : android.widget.BaseAdapter() {
@@ -1243,6 +1294,7 @@ class MainActivity : AppCompatActivity() {
     runJs("window.__player&&__player.avOffset&&__player.avOffset($avOffsetMs)")
   }
   private fun hidePlayer() {
+    main.removeCallbacks(stillTick); stillAsk = false
     reportQuality(true)
     endSyncTest()
     if (sleepAt > 0) { sleepAt = 0; sleepWarned = false; main.removeCallbacks(sleepTick) }
@@ -1286,9 +1338,24 @@ class MainActivity : AppCompatActivity() {
   private fun jsStr(s: String?): String =
     "\"" + (s ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+  // Berührung (Handy/Tablet) zählt als Bedienung; Tippen beantwortet "Schaust du noch?" mit weiterschauen
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+      lastInputAt = SystemClock.uptimeMillis()
+      if (stillAsk && overlay.visibility == View.VISIBLE) { stillAnswer(true); return true }
+    }
+    return super.dispatchTouchEvent(ev)
+  }
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     val k = event.keyCode
     val down = event.action == KeyEvent.ACTION_DOWN
+    if (down) lastInputAt = SystemClock.uptimeMillis()
+    // "Schaust du noch?" offen: OK = weiter, Zurück = beenden, andere Tasten = weiter (Lautstärke bleibt beim System)
+    if (stillAsk && overlay.visibility == View.VISIBLE &&
+        k != KeyEvent.KEYCODE_VOLUME_UP && k != KeyEvent.KEYCODE_VOLUME_DOWN && k != KeyEvent.KEYCODE_VOLUME_MUTE) {
+      if (down && event.repeatCount == 0) stillAnswer(k != KeyEvent.KEYCODE_BACK)
+      return true
+    }
     // Eingebauter Browser (YouTube-Trailer): hoch/runter springt von Link zu Link, Zurück geht zurück bzw. schließt
     browser?.let { b ->
       when (k) {
@@ -1508,7 +1575,7 @@ class MainActivity : AppCompatActivity() {
     runJs("window.__player&&__player.shown&&__player.shown()")
     val p = player
     // Live nach der Rückkehr frisch verbinden (die alte Verbindung ist oft schon weg)
-    if (p != null && isLive && overlay.visibility == View.VISIBLE) { reload(); main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000) }
+    if (p != null && isLive && overlay.visibility == View.VISIBLE && !stillAsk) { reload(); main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000) }
   }
 
   // ---------- Sprachsuche ----------

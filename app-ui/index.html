@@ -113,6 +113,16 @@
   .card.removing .label { color: #ff6b74; }
   /* Reihen außerhalb des Bildschirms nicht zeichnen (spart beim schnellen Scrollen viel Zeit) */
   #rows > .row { content-visibility: auto; contain-intrinsic-size: auto 320px; }
+  /* Top 10: große Rangnummer unten links auf dem Poster */
+  .card .rank { position: absolute; left: 4px; bottom: -6px; font-size: 64px; font-weight: 900; line-height: 1; color: #141414;
+                -webkit-text-stroke: 2px #fff; text-shadow: 0 0 6px rgba(0,0,0,.6); pointer-events: none; }
+  /* Bewerten: Daumen-Knöpfe in den Details */
+  .btn.round.rate { font-size: 20px; }
+  .btn.round.rate.on { background: #fff; color: #000; border-color: #fff; }
+  .modal .more-like { padding: 0 var(--pad) 24px; }
+  .modal .more-like h3 { margin: 8px 0 12px; font-size: 20px; }
+  .modal .more-like .slider { padding-left: 0; }
+  .recent { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 24px; }
   .more-card { display: flex; align-items: center; justify-content: center; color: var(--muted); font-weight: 700; background: #1f1f1f; }
   @media (hover: hover) { .card:hover { transform: scale(1.08); z-index: 3; box-shadow: 0 10px 24px rgba(0,0,0,.75); } }
   .card:focus-visible { transform: scale(1.08); z-index: 3; outline: 3px solid #fff; outline-offset: 0; }
@@ -407,6 +417,11 @@
         Sender, prüft die App ihn (und die zwei daneben) 4 Sekunden lang im Hintergrund, aber nur, wenn gerade nichts läuft.</p>
       <div class="chips" id="probeChips"></div>
     </div>
+    <div class="sgroup" id="subGroup">
+      <h3>Untertitel-Größe</h3>
+      <p class="hint">Wie groß Untertitel im Player erscheinen.</p>
+      <div class="chips" id="subChips"></div>
+    </div>
     <div class="sgroup" id="syncGroup">
       <h3>Ton-Versatz</h3>
       <p class="hint">Gleicht aus, wenn Ton und Bild minimal auseinander liegen (z. B. durch Soundbar oder Bildverarbeitung des
@@ -581,6 +596,11 @@ function applyLite() {
 applyLite();
 // Bildwiederholrate des Fernsehers an die Sendung anpassen (nur App)
 let afrMode = store.get('afrMode', 'on');
+// Untertitel-Größe (Faktor, 1 = normal)
+const SUB_OPTS = [['0.8', 'Klein'], ['1', 'Normal'], ['1.3', 'Groß'], ['1.6', 'Sehr groß']];
+let subSize = String(store.get('subSize', '1'));
+function applySubSize() { if (APP && window.NativePlayer.subSize) { try { window.NativePlayer.subSize(+subSize || 1); } catch (e) {} } }
+applySubSize();
 // Ton-Versatz in ms (positiv = Ton später)
 let avOffset = +store.get('avOffset', 0) || 0;
 const avText = ms => ms > 0 ? `Ton ${ms} ms später` : ms < 0 ? `Ton ${-ms} ms früher` : '0 ms (unverändert)';
@@ -1211,7 +1231,7 @@ function decayPrefs() {
   if (f < 0.999) {
     ['cat', 'genre'].forEach(t => Object.keys(prefs[t] || (prefs[t] = {})).forEach(k => {
       prefs[t][k] *= f;
-      if (prefs[t][k] < 0.05) delete prefs[t][k];
+      if (Math.abs(prefs[t][k]) < 0.05) delete prefs[t][k];   // auch negative (👎) Werte altern, statt sofort zu verschwinden
     }));
   }
   prefs.decayTs = now;
@@ -1235,9 +1255,23 @@ function markSeen(e) {
   if (e.cat != null) prefs.last[kind] = { name: e.name, cat: e.cat, id, ts: Date.now() };
   savePrefs();
 }
+// Bewertungen wie bei Netflix: 👎 (-1) nicht meins, 👍 (1) gefällt mir, ❤ (2) super. Beeinflusst die Empfehlungen.
+const ratings = () => store.get('ratings', {}) || {};
+const rateKey = it => (it.kind === 'series' ? 's' : 'm') + it.id;
+const RATE_PTS = { '-1': -5, '0': 0, '1': 3, '2': 6 };
+function rateItem(it, v) {
+  const r = ratings(), k = rateKey(it), old = r[k] || 0, now = old === v ? 0 : v;   // gleicher Knopf noch einmal = aufheben
+  if (now) r[k] = now; else delete r[k];
+  const ks = Object.keys(r); if (ks.length > 2000) ks.slice(0, ks.length - 2000).forEach(x => delete r[x]);
+  store.set('ratings', r);
+  bumpCat(it.kind === 'series' ? 'series' : 'movie', it.cat, RATE_PTS[now] - RATE_PTS[old], it.genre);
+  return now;
+}
 const notSeen = kind => {
   const inProgress = new Set(Object.values(resumes()).map(e => seenKey(vodKind(e), e.kind === 'movie' ? e.id : e.seriesId)));
-  return it => !prefs.seen[seenKey(kind, it.id)] && !inProgress.has(seenKey(kind, it.id));
+  const r = ratings(), pre = kind === 'series' ? 's' : 'm';
+  // abgelehnte (👎) Titel nicht mehr vorschlagen
+  return it => !prefs.seen[seenKey(kind, it.id)] && !inProgress.has(seenKey(kind, it.id)) && r[pre + it.id] !== -1;
 };
 // Gut bewertete zuerst, dann die neuesten
 const byAppeal = items => [...items].sort((a, b) =>
@@ -1247,7 +1281,8 @@ const byAppeal = items => [...items].sort((a, b) =>
 // mehr Punkte = öfter in der Reihe. Schon Gesehenes kommt nicht noch einmal.
 function recommend(kind, items, max) {
   const pre = kind + ':';
-  const top = (t, n) => Object.keys(prefs[t] || {}).filter(k => k.startsWith(pre))
+  // nur Vorlieben mit positivem Wert (abgelehnte Genres/Kategorien nie vorschlagen)
+  const top = (t, n) => Object.keys(prefs[t] || {}).filter(k => k.startsWith(pre) && prefs[t][k] > 0)
     .map(k => ({ t, v: k.slice(pre.length), s: prefs[t][k] })).sort((a, b) => b.s - a.s).slice(0, n);
   const cats = top('cat', 4).concat(top('genre', 3));
   if (!cats.length) return [];
@@ -1572,7 +1607,7 @@ const VIEWS = {
     const because = lastS && (!lastM || lastS.ts > lastM.ts)
       ? becauseRow('series', sS) || becauseRow('movie', sM)
       : becauseRow('movie', sM) || becauseRow('series', sS);
-    const rows = [resumeRow(),
+    const rows = [resumeRow(), top10Row('movie', sM), top10Row('series', sS),
       { title: 'Zuletzt gesehene Sender', items: recentChannels(L.all, 12) },
       { title: 'Deine Sender', items: topChannels(L.all, 14) },
       { title: 'Empfohlen für dich', items: mix(recM, recS).slice(0, 40) },
@@ -1585,7 +1620,7 @@ const VIEWS = {
       if (S.groups[i]) rows.push({ title: rowTitle('Serien', S.groups[i].title), items: S.groups[i].items });
       if (L.groups[i + 1] && i < 3) rows.push({ title: rowTitle('Live TV', L.groups[i + 1].title), items: L.groups[i + 1].items });
     }
-    return { hero: hero(pickHero(recM) || pickHero(sM) || pickHero(sS)), top: [matchBox(L.items, L.all)], rows };
+    return { hero: hero(pickHero(recM) || pickHero(sM) || pickHero(sS), true), top: [matchBox(L.items, L.all)], rows };
   },
   async live() {
     const L = await grouped('live');
@@ -1606,12 +1641,12 @@ const VIEWS = {
   },
   async movie() {
     const M = await grouped('movie'), sM = sugg(M.items), rec = recommend('movie', sM, 40);
-    return { hero: hero(pickHero(rec) || pickHero(sM)), rows: [{ title: 'Empfohlen für dich', items: rec }, becauseRow('movie', sM),
+    return { hero: hero(pickHero(rec) || pickHero(sM)), rows: [top10Row('movie', sM), { title: 'Empfohlen für dich', items: rec }, becauseRow('movie', sM),
              { title: 'Neu hinzugefügt', items: newest(sM).slice(0, 60) }, ...M.groups] };
   },
   async series() {
     const S = await grouped('series'), sS = sugg(S.items), rec = recommend('series', sS, 40);
-    return { hero: hero(pickHero(rec) || pickHero(sS)), rows: [{ title: 'Empfohlen für dich', items: rec }, becauseRow('series', sS),
+    return { hero: hero(pickHero(rec) || pickHero(sS)), rows: [top10Row('series', sS), { title: 'Empfohlen für dich', items: rec }, becauseRow('series', sS),
              { title: 'Neu hinzugefügt', items: newest(sS).slice(0, 60) }, ...S.groups] };
   },
   async mylist() {
@@ -1623,6 +1658,11 @@ const VIEWS = {
     return { title: (a && a.title) || '', sections: [{ items: (a && a.items) || [] }] };
   },
   async search(q) {
+    if (!q) {   // Suchfeld geöffnet, noch nichts getippt: zuletzt Gesuchtes
+      const box = el('div', 'recent');
+      recentSearches().forEach(t => box.append(button('chip', t, () => { $('#q').value = t; go('search', t, 'replace'); })));
+      return { title: 'Zuletzt gesucht', top: [box], empty: 'Titel oder Sender eintippen.' };
+    }
     const [m, s, l] = (await settle(['movie', 'series', 'live'].map(k => grouped(k).then(g => g.items))))
       .map(r => r.status === 'fulfilled' ? r.value : []);
     const n = fold(q);
@@ -1788,6 +1828,7 @@ function card(it, o = {}, ctx) {
   };
   if (srcs.length) show(0); else { c.append(fb); tryTmdb(); }
   if (o.label) c.append(el('div', 'label', o.label));
+  if (o.rank) { c.append(el('div', 'rank', String(o.rank))); c.setAttribute('aria-label', o.rank + '. ' + it.name); }
   if (o.removing) c.classList.add('removing');
   if (o.progress > 0) {
     const b = el('div', 'bar'), i = el('i');
@@ -1887,7 +1928,59 @@ function fillMeta(meta, d) {
   if (d.genre) meta.append(el('span', 'tag', String(d.genre).split(/[,/]/).slice(0, 2).join(', ')));
 }
 
-function hero(it) {
+// Top 10 heute (wie bei Netflix): Trends von TMDB, abgeglichen mit dem eigenen Angebot. Nur mit TMDB-Schlüssel.
+let top10Busy = false;
+function top10(t) {
+  const c = store.get('top10', null);
+  if (tmdbKey && (!c || Date.now() - c.ts > 6 * 3600e3 || c.key !== tmdbKey.slice(0, 6)) && !top10Busy) refreshTop10();
+  return (c && c.key === tmdbKey.slice(0, 6) && c[t]) || [];
+}
+async function refreshTop10() {
+  top10Busy = true;
+  try {
+    const get = async t => {
+      const out = [];
+      for (const pg of [1, 2]) {
+        const r = await tmdb(`trending/${t}/day?language=de-DE&page=${pg}`);
+        (r.results || []).forEach(x => out.push({ id: x.id, t: x.title || x.name || '', o: x.original_title || x.original_name || '' }));
+      }
+      return out;
+    };
+    const [movie, tv] = await Promise.all([get('movie'), get('tv')]);
+    store.set('top10', { ts: Date.now(), key: tmdbKey.slice(0, 6), movie, tv });
+  } catch (e) {} finally { top10Busy = false; }
+}
+const nameKey = n => fold(n).replace(/[^a-z0-9]/g, '');
+function top10Row(kind, items) {
+  const list = top10(kind === 'series' ? 'tv' : 'movie');
+  if (!list.length) return null;
+  const byTmdb = new Map(), byName = new Map();
+  items.forEach(it => { if (it.tmdb) byTmdb.set(String(it.tmdb), it); const n = nameKey(it.name); if (n && !byName.has(n)) byName.set(n, it); });
+  const out = [];
+  for (const x of list) {
+    const it = byTmdb.get(String(x.id)) || byName.get(nameKey(x.t)) || byName.get(nameKey(x.o));
+    if (it && out.indexOf(it) < 0) out.push(it);
+    if (out.length >= 10) break;
+  }
+  if (out.length < 3) return null;
+  return { title: kind === 'series' ? 'Top 10 Serien heute' : 'Top 10 Filme heute', items: out, cardOpts: it => ({ rank: out.indexOf(it) + 1 }) };
+}
+// „Überrasch mich“: ein passender, noch nicht gesehener und nicht abgelehnter Film oder eine Serie per Zufall
+async function surprise() {
+  const pool = [];
+  for (const kind of ['movie', 'series']) {
+    try {
+      const s = sugg((await grouped(kind)).items), fresh = notSeen(kind);
+      const rec = recommend(kind, s, 20), good = byAppeal(s.filter(fresh)).slice(0, 40);
+      rec.concat(good).forEach(it => { if (pool.indexOf(it) < 0) pool.push(it); });
+    } catch (e) {}
+  }
+  if (!pool.length) return toast('Gerade nichts zum Überraschen gefunden.');
+  const it = pool[Math.floor(Math.random() * pool.length)];
+  toast('Überraschung: ' + it.name);
+  playItem(it);
+}
+function hero(it, withSurprise) {
   if (!it) return null;
   const h = el('section', 'hero'), bg = el('div', 'hero-bg'), c = el('div', 'hero-content');
   setBg(bg, it.backdrop || it.img);
@@ -1896,6 +1989,7 @@ function hero(it) {
   const acts = el('div', 'actions');
   acts.append(button('btn play', '▶  Abspielen', () => playItem(it)),
               button('btn more', 'Weitere Infos', () => showDetails(it)));
+  if (withSurprise) acts.append(button('btn more', '🎲  Überrasch mich', surprise));
   c.append(el('h1', null, it.name), meta, plot, acts);
   h.append(bg, c);
   if (it.kind === 'movie') {
@@ -2013,6 +2107,22 @@ async function addTrailer(acts, it, raw, yr, tmdbId) {
     acts.insertBefore(b, acts.children[1] || null);
   } else search.textContent = '▶  Trailer suchen';
 }
+// „Mehr wie dieser“: gleiche Genres zählen am meisten, dann gleiche Kategorie; nichts Abgelehntes, keine andere Fassung desselben Titels
+async function moreLikeThis(it) {
+  const kind = it.kind === 'series' ? 'series' : 'movie';
+  const pool = sugg((await grouped(kind)).items);
+  const g = genresOf(it.genre), wk = workKey(it), r = ratings(), pre = kind === 'series' ? 's' : 'm';
+  const scored = [];
+  for (const x of pool) {
+    if (x.id === it.id || workKey(x) === wk || r[pre + x.id] === -1) continue;
+    let sc = 0;
+    if (g.length) { const xg = genresOf(x.genre); for (const t of g) if (xg.indexOf(t) >= 0) sc += 2; }
+    if (String(x.cat) === String(it.cat)) sc += 1;
+    if (sc) scored.push([x, sc]);
+  }
+  scored.sort((a, b) => b[1] - a[1] || ((parseFloat(b[0].rating) || 0) - (parseFloat(a[0].rating) || 0)) || b[0].added - a[0].added);
+  return scored.slice(0, 12).map(x => x[0]);
+}
 async function showDetails(it) {
   const prev = document.activeElement;
   const wrap = el('div', 'modal-wrap'), m = el('div', 'modal');
@@ -2024,6 +2134,14 @@ async function showDetails(it) {
   fav.title = 'Meine Liste'; fav.setAttribute('aria-label', 'Meine Liste');
   const play = button('btn play', '▶  Abspielen', () => playItem(it));
   acts.append(play, fav);
+  // Bewerten: 👎 / 👍 / ❤ (noch einmal drücken hebt die Bewertung auf)
+  const rbs = [[-1, '👎', 'Nicht meins'], [1, '👍', 'Gefällt mir'], [2, '❤', 'Super']].map(([v, t, l]) => {
+    const b = button('btn round rate', t, () => { const now = rateItem(it, v); rbs.forEach(x => x.classList.toggle('on', +x.dataset.v === now)); toast(now ? 'Bewertet: ' + l + '.' : 'Bewertung entfernt.'); });
+    b.dataset.v = v; b.title = l; b.setAttribute('aria-label', l);
+    if (ratings()[rateKey(it)] === v) b.classList.add('on');
+    return b;
+  });
+  acts.append(...rbs);
   hc.append(el('h1', null, it.name), acts);
   top.append(hc);
   const body = el('div', 'body'), left = el('div'), side = el('div', 'side');
@@ -2034,7 +2152,14 @@ async function showDetails(it) {
   const close = button('btn round close', '×', () => history.back());
   close.setAttribute('aria-label', 'Schließen');
   const eps = el('div', 'episodes');
-  m.append(close, top, body, eps);
+  const like = el('div', 'more-like');
+  m.append(close, top, body, eps, like);
+  moreLikeThis(it).then(list => {
+    if (!list.length || !like.isConnected) return;
+    const s = el('div', 'slider');
+    list.forEach(x => s.append(card(x, { onClick: () => showDetails(x) }, list)));
+    like.append(el('h3', null, 'Mehr wie dieser'), s);
+  }).catch(() => {});
   wrap.append(m);
   wrap.onclick = e => { if (e.target === wrap) history.back(); };
   document.body.append(wrap);
@@ -2173,7 +2298,16 @@ function playCatchup(it, x) {
   startStream({ url: px(url), rawUrl: url, direct: abs(px(url)) }, false, title);
 }
 
-function openItem(it, ctx) { if (it.kind === 'live') playLive(it, ctx); else showDetails(it); }
+// Suchverlauf: gemerkt, sobald aus den Ergebnissen etwas geöffnet wird
+const recentSearches = () => store.get('searches', []) || [];
+function saveSearch(q) {
+  q = String(q || '').trim(); if (q.length < 2) return;
+  store.set('searches', [q].concat(recentSearches().filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 8));
+}
+function openItem(it, ctx) {
+  if (current === 'search' && currentArg) saveSearch(currentArg);
+  if (it.kind === 'live') playLive(it, ctx); else showDetails(it);
+}
 
 function playItem(it) {
   if (it.kind === 'movie') return playMovie(it);
@@ -2735,6 +2869,7 @@ $('#mPrefs').onclick = () => {
 };
 /* ---------- Einstellungen (beim ersten Start und über das Menü) ---------- */
 let sProbe = 'on';
+let sSub = '1';
 let setupFirst = false, sLangs = [], sRes = 0, sLite = 'auto', sAfr = 'on';
 const AFR_OPTS = [['on', 'Anpassen (flüssiger)'], ['off', 'Nicht ändern']];
 const RES_OPTS = [[0, 'Automatisch'], [4, '4K'], [3, 'Full HD'], [2, 'HD']];
@@ -2750,7 +2885,7 @@ function chipRow(box, opts, pressed, tap) {
   $(box).pressed = pressed;
 }
 function syncChips() {
-  ['#langChips', '#resChips', '#liteChips', '#afrChips'].forEach(id => {
+  ['#langChips', '#resChips', '#liteChips', '#afrChips', '#subChips', '#probeChips'].forEach(id => {
     const box = $(id);
     [...box.children].forEach(b => b.setAttribute('aria-pressed', box.pressed(b.dataset.v) ? 'true' : 'false'));
   });
@@ -2769,6 +2904,9 @@ function showSetup(firstRun) {
   sLangs = langs.slice(); sRes = maxRes; sLite = liteMode; sAfr = afrMode;
   $('#afrGroup').hidden = !APP;
   $('#syncGroup').hidden = !(APP && window.NativePlayer.syncTest);
+  $('#subGroup').hidden = !(APP && window.NativePlayer.subSize);
+  sSub = subSize;
+  chipRow('#subChips', SUB_OPTS, v => v === sSub, v => { sSub = v; });
   $('#storeGroup').hidden = !(APP && window.NativePlayer.storageInfo);
   showStorage();
   $('#probeGroup').hidden = !(APP && window.NativePlayer.probe);
@@ -2815,6 +2953,7 @@ $('#setupForm').onsubmit = e => {
   liteMode = sLite; store.set('liteMode', liteMode); applyLite();
   afrMode = sAfr; store.set('afrMode', afrMode); applyAfr();
   probeOn = sProbe === 'on'; store.set('probeOn', probeOn);
+  subSize = sSub; store.set('subSize', subSize); applySubSize();
   const nk = $('#tmdbIn').value.trim();
   if (nk !== tmdbKey) { tmdbKey = nk; store.set('tmdbKey', tmdbKey); for (const k in trailerMemo) delete trailerMemo[k]; }
   store.set('setupDone', true);
@@ -2870,11 +3009,15 @@ function voiceResult(text) {
   go('search', text, current === 'search' ? 'replace' : 'push');
 }
 // Suchfeld ist zu, solange nicht auf das Symbol gedrückt wird: Fernbedienung landet nie darauf (sonst öffnet sich die Tastatur)
-$('#searchBtn').onclick = () => { $('.searchbox').classList.add('open'); $('#q').tabIndex = 0; $('#q').focus(); };
+$('#searchBtn').onclick = () => {
+  $('.searchbox').classList.add('open'); $('#q').tabIndex = 0;
+  if (!$('#q').value && current !== 'search' && recentSearches().length) go('search', '');
+  $('#q').focus();
+};
 $('#q').addEventListener('input', debounce(() => {
   const q = $('#q').value.trim();
   if (q.length >= 2) go('search', q, current === 'search' ? 'replace' : 'push');
-  else if (!q && current === 'search') history.back();
+  else if (!q && current === 'search' && currentArg) history.back();
 }, 300));
 // In der App: Eingabefeld über die Bildschirmtastatur schieben, sobald sie aufgeht (OK auf dem Feld) oder getippt wird
 if (APP) {
