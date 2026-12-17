@@ -98,7 +98,7 @@
   .chev:hover { opacity: 1; background: rgba(20,20,20,.8); }
   @media (hover: none) { .chev { display: none; } }   /* Handy und Fernseher: keine Mauspfeile */
   .card { flex: 0 0 auto; position: relative; border-radius: 4px; overflow: hidden; background: var(--card); cursor: pointer;
-          scroll-snap-align: start; transition: transform .25s ease, box-shadow .25s ease; }
+          scroll-snap-align: start; transition: transform .2s ease; }
   .card.poster { width: 13.5vw; width: clamp(112px, 13.5vw, 210px); aspect-ratio: 2 / 3; }
   .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .card .label { position: absolute; left: 0; right: 0; bottom: 0; padding: 24px 9px 8px; font-size: 13px; font-weight: 700;
@@ -111,6 +111,8 @@
   .card.removing { outline: 2px dashed var(--accent); outline-offset: -2px; }
   .card.removing img { opacity: .55; }
   .card.removing .label { color: #ff6b74; }
+  /* Reihen außerhalb des Bildschirms nicht zeichnen (spart beim schnellen Scrollen viel Zeit) */
+  #rows > .row { content-visibility: auto; contain-intrinsic-size: auto 320px; }
   .more-card { display: flex; align-items: center; justify-content: center; color: var(--muted); font-weight: 700; background: #1f1f1f; }
   @media (hover: hover) { .card:hover { transform: scale(1.08); z-index: 3; box-shadow: 0 10px 24px rgba(0,0,0,.75); } }
   .card:focus-visible { transform: scale(1.08); z-index: 3; outline: 3px solid #fff; outline-offset: 0; }
@@ -120,8 +122,8 @@
                padding: 12px 10px 10px; text-align: center; transition: background .2s ease; }
   .chan .logo { position: relative; padding-top: 54%; }
   .chan .logo img, .chan .ctext { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
-  .chan .logo img { object-fit: contain; -webkit-filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)); filter: drop-shadow(0 4px 10px rgba(0,0,0,.6));
-                    transition: transform .25s ease; }
+  /* Logos ohne Weichzeichner-Schatten: der kostet auf schwachen Sticks bei jedem Scrollen viel Rechenzeit */
+  .chan .logo img { object-fit: contain; transition: transform .2s ease; }
   .chan .ctext { display: flex; align-items: center; justify-content: center; overflow: hidden; font-weight: 800; font-size: 17px;
                  line-height: 1.15; letter-spacing: .4px; color: #f2f2f2; transition: transform .25s ease; }
   .chan .cname { margin-top: 8px; font-size: 12px; font-weight: 700; letter-spacing: .3px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -902,14 +904,26 @@ const POPULAR = [
 const POP_EXACT = {}, POP_PREFIX = [];
 POPULAR.forEach((e, i) => { if (e.slice(-1) === '*') POP_PREFIX.push([e.slice(0, -1), i]); else if (!(e in POP_EXACT)) POP_EXACT[e] = i; });
 // Schlüssel für "derselbe Sender": "VIP TRT 1", "TRT 1 FHD" und "TRT 1 HEVC" ergeben alle "trt1"
+const chanKeyMemo = new Map();
 function chanKey(name) {
+  let k = chanKeyMemo.get(name);
+  if (k === undefined) { k = chanKeyRaw(name); if (chanKeyMemo.size > 60000) chanKeyMemo.clear(); chanKeyMemo.set(name, k); }
+  return k;
+}
+function chanKeyRaw(name) {
   const base = logoBase(name);
   let k = (LOGO_ALIAS[base] || base).replace(/-/g, '').replace(/^beinsport(?!s)/, 'beinsports');
   if (/tv$/.test(k) && k.length >= 5) k = k.slice(0, -2);            // "showtv" -> "show", aber "atv" und "ntv" bleiben
   return k;
 }
 // Variante eines Senders aus dem Namen lesen: Auflösung und Zusätze
+const qualityMemo = new Map();
 function quality(raw) {
+  let q = qualityMemo.get(raw);
+  if (!q) { q = qualityRaw(raw); if (qualityMemo.size > 60000) qualityMemo.clear(); qualityMemo.set(raw, q); }
+  return q;
+}
+function qualityRaw(raw) {
   const t = fold(raw).split(/[^a-z0-9]+/);
   const has = (...w) => w.some(x => t.indexOf(x) >= 0);
   const res = has('4k', 'uhd', '2160p') ? ['4K', 4] : has('fhd', '1080p', '1080') ? ['Full HD', 3] : has('hd', '720p', '720') ? ['HD', 2] : has('sd') ? ['SD', 1] : ['', 1.5];
@@ -937,7 +951,7 @@ function qRecord(d) {
     o.stalls = o.stalls * 0.7 + (d.stalls || 0) + (d.dropped || 0) / 50;   // 50 verlorene Bilder zählen wie ein Hänger
     o.secs = o.secs * 0.7 + (d.secs || 0); o.plays++;
   }
-  o.ts = Date.now(); QSTAT[id] = o;
+  o.ts = Date.now(); QSTAT[id] = o; qVersion++;
   const ids = Object.keys(QSTAT);
   if (ids.length > 1500) ids.sort((a, b) => QSTAT[a].ts - QSTAT[b].ts).slice(0, ids.length - 1200).forEach(k => delete QSTAT[k]);
   store.set('qstat', QSTAT);
@@ -963,7 +977,7 @@ const PROBE = (() => { const o = store.get('probe', {}); return o && typeof o ==
 let probeOn = store.get('probeOn', true) !== false;
 function qErr(id) {
   const o = QSTAT[id] || (QSTAT[id] = { plays: 0, stalls: 0, secs: 0 });
-  o.err = (o.errTs && Date.now() - o.errTs < 864e5 ? o.err || 0 : 0) + 1; o.errTs = o.ts = Date.now();
+  o.err = (o.errTs && Date.now() - o.errTs < 864e5 ? o.err || 0 : 0) + 1; o.errTs = o.ts = Date.now(); qVersion++;
   store.set('qstat', QSTAT); paintDots(id);
 }
 function chanStatus(id) {
@@ -1006,6 +1020,7 @@ function probeResult(id, json) {
   if (!d.skip) {
     const ok = d.code >= 200 && d.code < 300 && d.bytes > 50000;
     // langsam: Start über 2,5 s, Datenlücke über 1,5 s oder kaum Daten
+    qVersion++;
     PROBE[id] = { ok, slow: ok && (d.ttfb > 2500 || d.gap > 1500 || d.kbps < 400), ttfb: d.ttfb, gap: d.gap, kbps: d.kbps, ts: Date.now() };
     const ids = Object.keys(PROBE);
     if (ids.length > 600) ids.sort((a, b) => PROBE[a].ts - PROBE[b].ts).slice(0, 200).forEach(k => delete PROBE[k]);
@@ -1025,7 +1040,7 @@ document.addEventListener('focusin', e => {
     probeNext();
   }, 1000);
 });
-const byQuality = items => items.map((it, i) => [it, i]).sort((a, b) => qualityOf(b[0]).rank - qualityOf(a[0]).rank || a[1] - b[1]).map(x => x[0]);
+const byQuality = items => items.length < 2 ? items.slice() : items.map((it, i) => [it, i, qualityOf(it).rank]).sort((a, b) => b[2] - a[2] || a[1] - b[1]).map(x => x[0]);
 // Maximale Auflösung: auf schwachen Geräten (z. B. 1080p-Stick) zu hohe Varianten ausblenden.
 let maxRes = store.get('maxRes', 0);   // 0 = Auto, sonst 4=4K, 3=Full HD, 2=HD
 function capVariants(list) {
@@ -1078,8 +1093,18 @@ function groupVariants(items) {
 }
 
 
+let qVersion = 0;   // steigt bei neuen Mess-/Prüfwerten (ändert die Reihenfolge der Varianten)
+const groupedMemo = {};
 async function grouped(k) {
   const [cats, all] = await Promise.all([getCats(k).catch(() => []), getItems(k)]);
+  const sig = langs.join() + '|' + maxRes + '|' + (k === 'live' ? qVersion : 0);
+  const m = groupedMemo[k];
+  if (m && m.cats === cats && m.all === all && m.sig === sig) return m.res;
+  const res = await groupedRaw(k, cats, all);
+  groupedMemo[k] = { cats, all, sig, res };
+  return res;
+}
+async function groupedRaw(k, cats, all) {
   if (all.length && all[0].lang === undefined) {
     // Sprache je Eintrag: "(TR-) Film" zählt vor der Kategorie. Sender brauchen sie für das Logo,
     // Filme und Serien für die Vorschläge (nur gewählte Sprachen, eine Fassung je Film).
@@ -1123,9 +1148,12 @@ async function grouped(k) {
   if (rest.length) groups.push({ title: 'Weitere', items: rest });
   return { items, groups, all };
 }
-const newest = items => [...items].sort((a, b) => b.added - a.added);
+// nach Datum sortiert; je Liste gemerkt (20.000 Filme jedes Mal neu zu sortieren kostet auf dem Stick spürbar Zeit)
+const newestMemo = new WeakMap();
+const newest = items => { let r = newestMemo.get(items); if (!r) { r = [...items].sort((a, b) => b.added - a.added); newestMemo.set(items, r); } return r; };
 function pickHero(items) {
-  const pool = newest(items.filter(i => i.img)).slice(0, 30);
+  const pool = [];
+  for (const it of newest(items)) { if (it.img) pool.push(it); if (pool.length >= 30) break; }
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -1796,20 +1824,34 @@ function buildRow(d) {
   return r;
 }
 
+// Nachladen beim Scrollen: zusätzlich zum IntersectionObserver bei jedem Scrollen/jeder Auswahl prüfen
+// (der Observer meldet sich bei übersprungenen Reihen außerhalb des Bildes nicht zuverlässig)
+const lazyChecks = new Set();
+let lazyPending = false;
+function runLazyChecks() {
+  if (lazyPending) return;
+  lazyPending = true;
+  requestAnimationFrame(() => { lazyPending = false; lazyChecks.forEach(f => f()); });
+}
+window.addEventListener('scroll', runLazyChecks, { passive: true });
 function lazyRows(container, defs) {
   let i = 0;
   const sentinel = el('div');
   container.append(sentinel);
-  const io = new IntersectionObserver(es => { if (es[0].isIntersecting) { add(LITE ? 2 : 4); check(); } }, { rootMargin: LITE ? '300px' : '700px' });
+  // eine Reihe pro Bild nachbauen (mehrere auf einmal ließen das Scrollen kurz hängen)
+  const io = new IntersectionObserver(es => { if (es[0].isIntersecting) check(); }, { rootMargin: LITE ? '300px' : '700px' });
   const add = n => {
     for (const end = Math.min(i + n, defs.length); i < end; i++) container.insertBefore(buildRow(defs[i]), sentinel);
-    if (i >= defs.length) { io.disconnect(); sentinel.remove(); }
+    if (i >= defs.length) { io.disconnect(); sentinel.remove(); lazyChecks.delete(near); }
   };
-  const check = () => requestAnimationFrame(() => {
-    if (i < defs.length && sentinel.isConnected && sentinel.getBoundingClientRect().top < innerHeight + (LITE ? 300 : 700)) { add(LITE ? 2 : 4); check(); }
-  });
+  // nur eine Prüfkette gleichzeitig; nichts bauen, solange die Seite versteckt ist (Einstellungen, Anmeldung)
+  let scheduled = false;
+  const near = () => { if (!sentinel.isConnected) { lazyChecks.delete(near); io.disconnect(); return; }
+    if (scheduled || $('#main').hidden || !sentinel.getClientRects().length) return;
+    if (i < defs.length && sentinel.getBoundingClientRect().top < innerHeight + (LITE ? 300 : 700)) { add(1); check(); } };
+  const check = () => { if (scheduled) return; scheduled = true; requestAnimationFrame(() => { scheduled = false; near(); }); };
   add(LITE ? 3 : 6);
-  if (sentinel.isConnected) io.observe(sentinel);
+  if (sentinel.isConnected) { io.observe(sentinel); lazyChecks.add(near); }
 }
 
 function lazyGrid(container, items) {
@@ -1817,16 +1859,18 @@ function lazyGrid(container, items) {
   const sentinel = el('div');
   container.append(g, sentinel);
   let i = 0;
-  const io = new IntersectionObserver(es => { if (es[0].isIntersecting) { add(); check(); } }, { rootMargin: LITE ? '400px' : '900px' });
+  const io = new IntersectionObserver(es => { if (es[0].isIntersecting) check(); }, { rootMargin: LITE ? '400px' : '900px' });
   const add = () => {
     for (const end = Math.min(i + (LITE ? 40 : 120), items.length); i < end; i++) g.append(card(items[i], undefined, items));
-    if (i >= items.length) { io.disconnect(); sentinel.remove(); }
+    if (i >= items.length) { io.disconnect(); sentinel.remove(); lazyChecks.delete(near); }
   };
-  const check = () => requestAnimationFrame(() => {
-    if (i < items.length && sentinel.isConnected && sentinel.getBoundingClientRect().top < innerHeight + (LITE ? 400 : 900)) { add(); check(); }
-  });
+  let scheduled = false;
+  const near = () => { if (!sentinel.isConnected) { lazyChecks.delete(near); io.disconnect(); return; }
+    if (scheduled || $('#main').hidden || !sentinel.getClientRects().length) return;
+    if (i < items.length && sentinel.getBoundingClientRect().top < innerHeight + (LITE ? 400 : 900)) { add(); check(); } };
+  const check = () => { if (scheduled) return; scheduled = true; requestAnimationFrame(() => { scheduled = false; near(); }); };
   add();
-  if (sentinel.isConnected) io.observe(sentinel);
+  if (sentinel.isConnected) { io.observe(sentinel); lazyChecks.add(near); }
 }
 
 function setBg(node, url) {
@@ -2874,10 +2918,45 @@ function layer() {
   if (!$('#setup').hidden) return $('#setup');
   return document.body;
 }
-function move(dir) {
+// Nur die Nachbarschaft durchsuchen (aktueller Block + nächster Block in Richtung): auf der Startseite statt
+// 800+ Elementen nur noch ca. 60-90 vermessen. Blöcke = Menüleiste, Titelbild und jede Reihe/jedes Raster.
+const FOCUSABLE = '[data-nav], button, input, select, video';
+// auswählbar: sichtbar, nicht gesperrt, keine Maus-Pfeile, Suchfeld nur wenn offen
+const usable = e => !e.disabled && !e.classList.contains('chev') && !(e.id === 'q' && !$('.searchbox').classList.contains('open')) &&
+  e.getClientRects().length && !e.closest('[hidden]');
+function nearScope(cur, dir) {
+  if (layer() !== document.body || !$('#main').contains(cur) && !$('#nav').contains(cur)) return null;
+  const blocks = [$('#nav')];
+  for (const c of $('#main').children) { if (c.id === 'rows') blocks.push(...c.children); else blocks.push(c); }
+  const i = blocks.findIndex(b => b.contains(cur));
+  if (i < 0) return null;
+  const parts = [];
+  const add = (b, from) => {
+    if (b.classList.contains('grid')) {
+      // großes Raster: nur Karten rund um die Position (bzw. Anfang/Ende beim Hineinwechseln)
+      const kids = b.children, n = kids.length;
+      const at = from === 'cur' ? Array.prototype.indexOf.call(kids, cur.closest('.grid > *')) : from === 'top' ? 0 : n - 1;
+      for (let k = Math.max(0, at - 60); k < Math.min(n, at + 61); k++) parts.push(kids[k]);
+    } else parts.push(...b.querySelectorAll(FOCUSABLE));
+  };
+  add(blocks[i], 'cur');
+  if (dir === 'up' || dir === 'down') {
+    const step = dir === 'up' ? -1 : 1;
+    for (let j = i + step; j >= 0 && j < blocks.length; j += step) {
+      const before = parts.length;
+      add(blocks[j], dir === 'up' ? 'bottom' : 'top');
+      if (parts.slice(before).some(usable)) break;      // Block ohne nutzbares Element (alles versteckt): weitersuchen
+      parts.length = before;
+    }
+  }
+  return parts;
+}
+let lastMoveAt = 0;
+function move(dir, rapid) {
   const root = layer();
-  const list = [...root.querySelectorAll('[data-nav], button, input, select, video')]
-    .filter(e => !e.disabled && !e.classList.contains('chev') && !(e.id === 'q' && !$('.searchbox').classList.contains('open')) && e.getClientRects().length && !e.closest('[hidden]') && (root !== document.body || !e.closest('#player, #menu, #login, #setup, #toast')));
+  const near = nearScope(document.activeElement, dir);
+  const list = (near || [...root.querySelectorAll(FOCUSABLE)])
+    .filter(e => usable(e) && (root !== document.body || !e.closest('#player, #menu, #login, #setup, #toast')));
   const cur = document.activeElement;
   if (!list.includes(cur)) {
     const start = root.querySelector('.btn.play, [data-nav]') || list[0];
@@ -2902,7 +2981,10 @@ function move(dir) {
   }
   if (!best) return;
   best.focus({ preventScroll: true });
-  const sb = LITE ? 'auto' : 'smooth';
+  // schnelles Drücken/Halten: sofort springen statt jedes Mal eine neue Scroll-Animation zu starten (die ruckelt)
+  const now = performance.now(); rapid = rapid || now - lastMoveAt < 350; lastMoveAt = now;
+  const sb = LITE || rapid ? 'auto' : 'smooth';
+  runLazyChecks();
   if (best.closest('nav')) window.scrollTo({ top: 0, behavior: sb });
   else best.scrollIntoView({ block: dir === 'up' || dir === 'down' ? 'center' : 'nearest', inline: 'nearest', behavior: sb });
 }
@@ -2943,7 +3025,9 @@ document.addEventListener('keydown', e => {
     }
     if (t.tagName === 'SELECT' && (dir === 'up' || dir === 'down')) return;
     e.preventDefault();
-    move(dir);
+    // Taste gehalten: höchstens alle 70 ms eine Bewegung, sonst stauen sich die Wiederholungen und das Bild springt
+    if (e.repeat && performance.now() - lastMoveAt < 70) return;
+    move(dir, e.repeat);
   } else if (k === 'Enter' && t.dataset && 'nav' in t.dataset && t.tagName !== 'BUTTON') {
     e.preventDefault();
     t.click();
