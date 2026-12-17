@@ -384,6 +384,13 @@
         dann ohne Ruckeln. Beim Umschalten wird das Bild kurz schwarz.</p>
       <div class="chips" id="afrChips"></div>
     </div>
+    <div class="sgroup" id="storeGroup">
+      <h3>Speicher</h3>
+      <p class="hint" id="storeInfo">…</p>
+      <p class="hint">Der Zwischenspeicher (Bilder) füllt sich beim Stöbern wieder und hält sich automatisch unter 150 MB.
+        Tipp: Alte IPFLIX-Dateien in der Downloader-App löschen (dort unter „Dateien“), jede Version belegt ca. 6 MB.</p>
+      <div class="chips"><button type="button" class="chip" id="storeClear">Zwischenspeicher leeren</button></div>
+    </div>
     <div class="sgroup" id="tmdbGroup">
       <h3>Trailer auf Deutsch und Türkisch (TMDB)</h3>
       <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB startet „Trailer“ direkt den deutschen bzw. türkischen
@@ -643,6 +650,14 @@ async function readList(action) {
     const c = await caches.open(LIST_CACHE), r = await c.match(listKey(action));
     return r ? { data: await r.json(), ts: +r.headers.get('x-ts') || 0 } : null;
   } catch (e) { return null; }
+}
+// Gespeicherte Listen eines früheren Kontos oder Servers entfernen (nur die aktuellen behalten)
+async function pruneLists() {
+  try {
+    if (!window.caches || !cfg) return;
+    const c = await caches.open(LIST_CACHE), keep = listKey('');
+    for (const req of await c.keys()) if (req.url.indexOf(keep) !== 0) await c.delete(req);
+  } catch (e) {}
 }
 async function writeList(action, data) {
   try {
@@ -2710,6 +2725,8 @@ function showSetup(firstRun) {
   sLangs = langs.slice(); sRes = maxRes; sLite = liteMode; sAfr = afrMode;
   $('#afrGroup').hidden = !APP;
   $('#syncGroup').hidden = !(APP && window.NativePlayer.syncTest);
+  $('#storeGroup').hidden = !(APP && window.NativePlayer.storageInfo);
+  showStorage();
   $('#probeGroup').hidden = !(APP && window.NativePlayer.probe);
   sProbe = probeOn ? 'on' : 'off';
   chipRow('#probeChips', [['on', 'Prüfen'], ['off', 'Nicht prüfen (nur Erfahrung)']], v => v === sProbe, v => { sProbe = v; });
@@ -2762,6 +2779,20 @@ $('#setupForm').onsubmit = e => {
   closeSetup();
 };
 $('#mSetup').onclick = () => showSetup(false);
+// Speicherbedarf anzeigen (App: Zwischenspeicher und gespeicherte Daten)
+const mb = b => (b / 1048576 < 10 ? (b / 1048576).toFixed(1).replace('.', ',') : Math.round(b / 1048576)) + ' MB';
+function showStorage() {
+  if (!APP || !window.NativePlayer.storageInfo) return;
+  try {
+    const d = JSON.parse(window.NativePlayer.storageInfo());
+    $('#storeInfo').textContent = `IPFLIX belegt ${mb(d.cache + d.data)}: Zwischenspeicher ${mb(d.cache)}, Listen und Einstellungen ${mb(d.data)}.`;
+  } catch (e) { $('#storeInfo').textContent = ''; }
+}
+$('#storeClear').onclick = () => {
+  try { window.NativePlayer.clearCache(); } catch (e) {}
+  $('#storeInfo').textContent = 'Wird geleert …';
+  setTimeout(showStorage, 2500);
+};
 $('#syncLess').onclick = () => setAvOffsetUi(avOffset - 10);
 $('#syncMore').onclick = () => setAvOffsetUi(avOffset + 10);
 $('#syncTestBtn').onclick = () => { try { window.NativePlayer.syncTest(); } catch (e) {} };
@@ -2940,6 +2971,7 @@ if (cfg) {
   else { showApp(); render('home', null); }
   // Bei jedem Start im Hintergrund auf den neuesten Stand bringen (neue Filme, Folgen, Sender)
   setTimeout(() => refreshLists('start'), 8000);
+  setTimeout(pruneLists, 20000);
   // Beim Einschalten ist das WLAN oft noch nicht da: mehrmals versuchen, nur bei abgelehnten
   // Zugangsdaten zur Anmeldung wechseln.
   const startupCheck = attempt => api('').then(d => {

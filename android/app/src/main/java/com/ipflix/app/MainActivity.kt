@@ -100,7 +100,6 @@ class MainActivity : AppCompatActivity() {
   // Schlaf-Timer: Ende als uptimeMillis (0 = aus)
   private var sleepAt = 0L
   private var sleepWarned = false
-  private val NEXT_SECS = 40
   // Ausfallsicherheit: Adressen dieses Senders (HLS, TS), Wiederholversuche, Hänger-Erkennung
   private var urls = listOf<String>()
   private var urlIdx = 0
@@ -238,7 +237,9 @@ class MainActivity : AppCompatActivity() {
   override fun onCreate(saved: Bundle?) {
     super.onCreate(saved)
     // Zwischenspeicher fuer Bilder (Poster/Logos), damit sie nicht jedes Mal neu geladen werden
-    try { HttpResponseCache.install(File(cacheDir, "http"), 60L * 1024 * 1024) } catch (e: Exception) {}
+    try { HttpResponseCache.install(File(cacheDir, "http"), 30L * 1024 * 1024) } catch (e: Exception) {}
+    // Speicher schonen: sind die Zwischenspeicher zusammen über 150 MB gewachsen, beim Start aufräumen
+    Thread { try { if (dirSize(cacheDir) > 150L * 1024 * 1024) main.post { clearCaches() } } catch (e: Exception) {} }.start()
     assetLoader = WebViewAssetLoader.Builder()
       .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
       .build()
@@ -301,9 +302,12 @@ class MainActivity : AppCompatActivity() {
     // Puffer für flüssige Wiedergabe: schneller Start (1,5 s), danach bis 50 s vorladen; nach einem Hänger 3 s sammeln
     // Live braucht einen Vorlauf-Polster wie bei TiviMate/VLC: Start nach 2,5 s, nach einem Aussetzer 5 s sammeln.
     // Filme starten weiter nach 1 s.
+    // Vorpuffer nach Arbeitsspeicher: 4K-Filme brauchen viel (60 Mbit/s = 7,5 MB je Sekunde). Beim Stick
+    // (Grenze ca. 512 MB) rund 200 MB = 30 s 4K. Filme starten nach 2,5 s Vorlauf, nach einem Hänger erst bei 5 s.
+    val bufBytes = (Runtime.getRuntime().maxMemory() * 2 / 5).coerceIn(64L * 1024 * 1024, 220L * 1024 * 1024).toInt()
     val loadControl = object : DefaultLoadControl(
       androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
-      20_000, 50_000, 1_000, 2_500, 96 * 1024 * 1024, false, 0, false) {
+      30_000, 60_000, 2_500, 5_000, bufBytes, false, 0, false) {
       override fun shouldStartPlayback(timeline: androidx.media3.common.Timeline,
                                        id: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
                                        bufferedDurationUs: Long, playbackSpeed: Float, rebuffering: Boolean,
@@ -319,7 +323,8 @@ class MainActivity : AppCompatActivity() {
     val adaptive = androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(5_000, 25_000, 25_000, 0.85f)
     val selector = DefaultTrackSelector(this, adaptive).apply {
       setParameters(buildUponParameters()
-        .setViewportSizeToPhysicalDisplaySize(this@MainActivity, true)
+        // keine Begrenzung auf die aktuelle Bildschirmauflösung: immer die höchste Stufe, die der Decoder schafft
+        .clearViewportSizeConstraints()
         .setExceedRendererCapabilitiesIfNecessary(true))
     }
     // Hardware-Decoder zuerst, bei Problemen automatisch auf einen anderen Decoder ausweichen
@@ -727,26 +732,44 @@ class MainActivity : AppCompatActivity() {
     main.postDelayed({
       if (tok != playToken || overlay.visibility != View.VISIBLE || !p.isPlaying) { fpsToken = -1; return@postDelayed }
       val c1 = frames()
-      if (c0 >= 0 && c1 > c0) applyFps((c1 - c0) * 1000f / (SystemClock.uptimeMillis() - t0))
+      if (c0 >= 0 && c1 > c0) applyFps((c1 - c0) * 1000f / (SystemClock.uptimeMillis() - t0)) else switchMode(0f)
     }, 4000)
   }
   private fun applyFps(raw: Float) {
     if (!afrEnabled || android.os.Build.VERSION.SDK_INT < 23) return
     val std = floatArrayOf(23.976f, 24f, 25f, 29.97f, 30f, 50f, 59.94f, 60f)
     val fps = std.minByOrNull { Math.abs(it - raw) } ?: return
-    if (Math.abs(fps - raw) > 1.5f) return
-    if (isLive && fps != 25f && fps != 50f) return
+    // Bildrate unklar oder (Live) nicht 25/50: nur ggf. auf 4K-Ausgabe wechseln, Bildrate lassen
+    if (Math.abs(fps - raw) > 1.5f || (isLive && fps != 25f && fps != 50f)) { switchMode(0f); return }
     // gewünschte Rate: 24p als 24 Hz, 25/30p doppelt (50/60 Hz), 50/60p direkt
     val want = if (fps < 24.5f || fps >= 49f) fps else fps * 2
+    switchMode(want)
+  }
+  // Bildschirm-Modus wählen: passende Bildrate (want, 0 = beibehalten) und bei 4K-Inhalten 4K-Ausgabe,
+  // wenn der Fernseher gerade nur 1080p ausgibt. Während der Fernseher umschaltet, pausiert die Wiedergabe kurz
+  // (sonst verlieren manche Fernseher dabei Ton oder Bild).
+  private fun switchMode(wantRate: Float) {
+    if (!afrEnabled || android.os.Build.VERSION.SDK_INT < 23) return
     @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
     val cur = d.mode
-    val m = d.supportedModes
-      .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
-      .minByOrNull { Math.abs(it.refreshRate - want) } ?: return
-    if (Math.abs(m.refreshRate - want) > 0.1f || m.modeId == cur.modeId) return
+    val vh = player?.videoFormat?.height ?: 0
+    val modes = d.supportedModes
+    val uhd = vh >= 2000 && cur.physicalHeight < 2160 && modes.any { it.physicalHeight >= 2160 }
+    val w = if (uhd) modes.filter { it.physicalHeight >= 2160 }.minOf { it.physicalWidth } else cur.physicalWidth
+    val h = if (uhd) 2160 else cur.physicalHeight
+    val rate = if (wantRate > 0) wantRate else cur.refreshRate
+    val m = modes.filter { it.physicalWidth == w && it.physicalHeight == h }.minByOrNull { Math.abs(it.refreshRate - rate) } ?: return
+    if (m.modeId == cur.modeId) return
+    if (wantRate > 0 && Math.abs(m.refreshRate - wantRate) > 0.1f && !uhd) return
     if (!modeChanged) origModeId = cur.modeId
     modeChanged = true
     window.attributes = window.attributes.also { it.preferredDisplayModeId = m.modeId }
+    val p = player ?: return
+    if (p.playWhenReady) {
+      val tok = playToken
+      p.pause(); showStatus("Bildschirm wird angepasst …")
+      main.postDelayed({ if (tok == playToken && overlay.visibility == View.VISIBLE) { showStatus(null); p.play() } }, 2500)
+    }
   }
   private val restoreLater = Runnable { restoreMode() }
   private fun restoreMode() {
@@ -888,6 +911,13 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun avOffset(ms: Int) { main.post { setAvOffset(ms) } }
     // Ton-Test: Testbild mit Blitz und Piepton (exakt gleichzeitig), Versatz mit links/rechts einstellen
     @JavascriptInterface fun syncTest() { main.post { startSyncTest() } }
+    // Speicherbedarf der App in Bytes: Zwischenspeicher (Bilder, Oberfläche) und gespeicherte Daten (Listen, Einstellungen)
+    @JavascriptInterface fun storageInfo(): String {
+      val cache = dirSize(cacheDir)
+      val data = dirSize(filesDir) + dirSize(File(applicationInfo.dataDir, "app_webview"))
+      return "{\"cache\":$cache,\"data\":$data}"
+    }
+    @JavascriptInterface fun clearCache() { main.post { clearCaches() } }
     @JavascriptInterface fun browse(url: String) { main.post { openBrowser(url) } }
     // Senderstatus ohne Abspielen: Stream kurz öffnen und messen, wie schnell und gleichmäßig Daten kommen
     @JavascriptInterface fun probe(id: String, url: String) {
@@ -1138,19 +1168,37 @@ class MainActivity : AppCompatActivity() {
       } else if (introView.visibility == View.VISIBLE) introView.visibility = View.GONE
       if (p != null && nextLabel.isNotEmpty() && !isLive && p.duration > 0) {
         val left = (p.duration - p.currentPosition) / 1000
+        // Zeitpunkt nach Länge der Folge: 3,5 % (Abspann), mindestens 45 s, höchstens 100 s
+        val win = (p.duration / 1000 * 35 / 1000).coerceIn(45L, 100L)
         // im Abspann (letzte 40 s): Knopf mit Countdown. OK startet die nächste Folge, sonst endet die Folge normal.
-        if (left in 0..NEXT_SECS && !nextDismissed && p.playbackState != Player.STATE_ENDED && p.duration > 3 * 60_000) {
+        if (left in 0..win && !nextDismissed && p.playbackState != Player.STATE_ENDED && p.duration > 3 * 60_000) {
           val head = "▶  Nächste Folge  ·  $left s"
           val sp = android.text.SpannableString(head + "\n" + nextLabel)
           sp.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, head.length, 0)
           sp.setSpan(android.text.style.RelativeSizeSpan(0.75f), head.length + 1, sp.length, 0)
           nextView.text = sp
-          nextFill.level = (((NEXT_SECS - left).coerceIn(0, NEXT_SECS.toLong()) * 10000) / NEXT_SECS).toInt()
+          nextFill.level = (((win - left).coerceIn(0, win) * 10000) / win).toInt()
           nextView.visibility = View.VISIBLE
         } else nextView.visibility = View.GONE
       }
       main.postDelayed(this, 1000)
     }
+  }
+
+  // ---------- Speicher ----------
+  private fun dirSize(f: File?): Long {
+    if (f == null || !f.exists()) return 0
+    if (f.isFile) return f.length()
+    return (f.listFiles() ?: return 0).sumOf { dirSize(it) }
+  }
+  // Bilder- und Oberflächen-Zwischenspeicher leeren (Anmeldung, Einstellungen, Verlauf und Listen bleiben)
+  private fun clearCaches() {
+    try { webView.clearCache(true) } catch (e: Exception) {}
+    Thread {
+      try { HttpResponseCache.getInstalled()?.delete() } catch (e: Exception) {}
+      try { cacheDir.listFiles()?.forEach { if (it.name != "WebView") it.deleteRecursively() } } catch (e: Exception) {}
+      try { HttpResponseCache.install(File(cacheDir, "http"), 30L * 1024 * 1024) } catch (e: Exception) {}
+    }.start()
   }
 
   // ---------- Schlaf-Timer ----------
@@ -1496,7 +1544,7 @@ class MainActivity : AppCompatActivity() {
     const val UA = "IPTVSmartersPro"
     const val VOICE_REQ = 42
     const val LIVE_START_US = 2_500_000L
-    const val LIVE_REBUFFER_US = 4_000_000L
+    const val LIVE_REBUFFER_US = 6_000_000L
     const val DEBUG_LOG = false
     private var lastUiGone = -100000L
   }

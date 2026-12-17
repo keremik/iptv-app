@@ -18,7 +18,7 @@ Gerät und braucht keinen fremden Server.
     von Anfang an schauen.
 - **Filme und Serien:** links/rechts 10 Sekunden (halten = schneller), OK Pause, runter in die Knöpfe
   (Zeitbalken, CC = Untertitel, Zahnrad = Tonspur und Schlaf-Timer). Untertitel sind anfangs aus.
-  - **Nächste Folge:** 40 Sekunden vor Ende erscheint der Knopf „Nächste Folge“ mit Countdown. OK startet sie sofort,
+  - **Nächste Folge:** im Abspann (je nach Länge 45 bis 100 Sekunden vor Ende) erscheint der Knopf „Nächste Folge“ mit Countdown. OK startet sie sofort,
     sonst endet die Folge ganz normal (kein automatisches Weiterspringen). „Abspielen“ bei einer Serie macht mit der
     nächsten ungesehenen Folge weiter.
   - **Intro überspringen:** Springt man in zwei Folgen einer Serie an derselben Stelle vorwärts, merkt sich die App das
