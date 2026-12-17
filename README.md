@@ -66,7 +66,9 @@ IPFLIX_KEY_PASS=<privates Passwort> ./build-release.sh
 ```
 
 Der Signatur-Schlüssel liegt nur verschlüsselt im Repo (`android/app/ipflix-release.jks.enc`). Das Passwort
-ist privat und steht nirgends im Repo. Ohne Passwort lässt sich keine Update-fähige APK bauen.
+ist privat und steht nirgends im Repo; es ist als Umgebungsvariable `IPFLIX_KEY_PASS` in der Claude-Umgebung des
+Inhabers hinterlegt. Ohne Passwort lässt sich keine Update-fähige APK bauen. Seit 4.2 neuer Schlüssel (einmalige
+Neuinstallation nötig).
 
 ## Sicherheit und Daten
 
