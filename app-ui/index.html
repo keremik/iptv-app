@@ -79,6 +79,54 @@
                background: rgba(42,42,42,.6); color: #fff; font-size: 20px; }
   .btn.round:hover { border-color: #fff; }
 
+  /* ---------- Fernseher: Bedienung wie bei Netflix ----------
+     Oben ein Info-Bereich zum ausgewählten Titel, die ausgewählte Reihe steht immer direkt darunter,
+     die ausgewählte Kachel immer links. */
+  #spot { position: fixed; top: 0; left: 0; right: 0; height: 50vh; z-index: 3; pointer-events: none; display: none; background: var(--bg); overflow: hidden;
+          will-change: transform; transform: translateZ(0); }   /* eigene Grafikebene: beim Scrollen nicht neu zeichnen */
+  body.browsing #spot { display: block; }
+  .tv .slider { scroll-snap-type: none; }
+  /* wie bei Netflix: hoch/runter springt direkt von Reihe zu Reihe; „Alle anzeigen“ ist die letzte Kachel der Reihe */
+  .tv .row h2 .hdr-all { display: none; }   /* die App setzt die Reihe selbst (Kachel links); Einrasten würde sie verschieben */
+  body.browsing #main .hero { opacity: 0; }
+  body.auth #spot { display: none; }
+  /* Seiten ohne Titelbild (Live TV …): Platz für den Info-Bereich, er zeigt von Anfang an den ersten Titel */
+  .tv #main.spotpage #rows { padding-top: 50vh; }
+  .tv #main.spotpage .page-title { display: none; }
+  #spot .sbg { position: absolute; top: 0; right: 0; bottom: 0; width: 72%; background: #000 center 20% / cover no-repeat; opacity: 0; transition: opacity .35s ease; }
+  #spot .sbg.on { opacity: 1; }
+  #spot .sbg.contain { background-size: contain; background-position: right center; background-color: transparent; }
+  #spot .sbg.logo { background-size: 42% auto; background-position: 78% 55%; background-color: transparent; }
+  #spot::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+                 background: linear-gradient(90deg, var(--bg) 26%, rgba(20,20,20,.75) 44%, rgba(20,20,20,0) 70%), linear-gradient(to top, var(--bg), rgba(20,20,20,0) 30%); }
+  #spot .sinfo { position: absolute; z-index: 1; left: var(--pad); bottom: 4vh; width: 46%; }
+  #spot h1 { font-size: 40px; font-size: clamp(24px, 3.2vw, 46px); line-height: 1.08; margin: 0 0 8px; text-shadow: 2px 2px 6px rgba(0,0,0,.5);
+             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #spot .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+  #spot .badges span { font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 3px; background: rgba(255,255,255,.14); }
+  #spot .badges span.hot { background: var(--accent); }
+  #spot .plot { -webkit-line-clamp: 3; }
+  .lite #spot .sbg { transition: none; }
+  /* Startanimation (wie das „Ta-dum“) */
+  #splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 90; background: #000; display: flex; align-items: center; justify-content: center;
+            transition: opacity .45s ease; }
+  #splash b { color: var(--accent); font-size: 96px; font-size: clamp(56px, 10vw, 140px); font-weight: 900; letter-spacing: 6px;
+              animation: splash 1.1s cubic-bezier(.2,.7,.2,1) both; text-shadow: 0 0 40px rgba(229,9,20,.45); }
+  @keyframes splash { 0% { transform: scale(1.5); opacity: 0; letter-spacing: 30px; } 60% { opacity: 1; } 100% { transform: scale(1); letter-spacing: 6px; } }
+  #splash.out { opacity: 0; }
+  /* Bilder sanft einblenden */
+  .tv .card img { opacity: 0; transition: opacity .3s ease; }
+  .tv .card img.ld { opacity: 1; }
+  .lite.tv .card img { transition: none; }
+  /* Details als Vollbild */
+  .tv .modal-wrap { padding: 0; background: var(--bg); }
+  .tv .modal { max-width: none; min-height: 100vh; border-radius: 0; box-shadow: none; background: var(--bg); }
+  .tv .modal .top { aspect-ratio: auto; height: 64vh; max-height: none; background-position: center 20%; }
+  .tv .modal .top::after { background: linear-gradient(to top, var(--bg), transparent 45%), linear-gradient(90deg, rgba(0,0,0,.85), rgba(0,0,0,0) 65%); }
+  .tv .modal .top .hero-content { padding: 0 var(--pad) 3vh; max-width: 86%; }
+  .tv .modal .body, .tv .modal .episodes, .tv .modal .more-like { padding-left: var(--pad); padding-right: var(--pad); }
+  .tv .modal .close { display: none; }
+
   /* Reihen */
   #rows { position: relative; z-index: 2; margin-top: -9vh; padding-bottom: 60px; }
   #main.plain #rows { margin-top: 0; padding-top: 96px; }
@@ -351,6 +399,8 @@
 </div>
 
 <main id="main" hidden></main>
+<div id="spot" aria-hidden="true"><div class="sbg"></div><div class="sbg"></div>
+  <div class="sinfo"><div class="badges"></div><h1></h1><div class="meta"></div><p class="plot"></p></div></div>
 
 <section id="login" hidden>
   <form class="login-card" id="loginForm" autocomplete="on">
@@ -461,6 +511,9 @@ const DEFAULT_PROXY = '';   // der frühere Cloudflare-Worker ist abgeschaltet; 
 
 // Läuft die Oberfläche in der Android-App (Stick)? Dann spielt ein nativer Player (ExoPlayer) ab.
 const APP = !!(window.NativePlayer && window.NativePlayer.play);
+// Fernseher-App: Bedienung wie bei Netflix (Info-Bereich, feste Fokusposition, Vollbild-Details)
+const TV = APP;
+if (TV) document.documentElement.classList.add('tv');
 // Schwaches Geraet (z. B. 1080p-Stick): teure Effekte aus, weniger Bilder gleichzeitig.
 const NATIVE_LITE = !!(APP && window.NativePlayer.lite && (function () { try { return window.NativePlayer.lite(); } catch (e) { return false; } })());
 let LITE = NATIVE_LITE;
@@ -1150,6 +1203,7 @@ async function groupedRaw(k, cats, all) {
   }
   const groups = cats.filter(c => by.has(String(c.category_id)))
                      .map(c => ({ title: prettyCat(c.category_name), raw: c.category_name, lang: langOf(c.category_name), items: by.get(String(c.category_id)) }));
+  if (k === 'live') groups.forEach(g => g.items.forEach(it => { if (!it.catName) it.catName = g.title; }));
   // gleicher Name in mehreren Sprachen (z. B. "Netflix"): Sprache dazuschreiben, außer bei der Hauptsprache
   const count = {};
   groups.forEach(g => { count[g.title] = (count[g.title] || 0) + 1; });
@@ -1372,6 +1426,7 @@ let renderFailed = false;
 async function render(name, arg) {
   const token = ++viewToken;
   renderFailed = false;
+  if (TV) spotOff();
   current = name; currentArg = arg;
   if (name !== 'search') { $('#q').value = ''; $('.searchbox').classList.remove('open'); $('#q').tabIndex = -1; }
   document.querySelectorAll('.links button').forEach(b => b.classList.toggle('on', b.dataset.view === name));
@@ -1397,6 +1452,11 @@ async function render(name, arg) {
     }
     const defs = (v.rows || []).filter(d => d && d.items && d.items.length);
     lazyRows(rows, defs);
+    if (TV && !v.hero && defs.length && !(v.sections || []).some(s => s.items.length)) {
+      main.classList.add('spotpage');
+      const c0 = rows.querySelector('.slider .card');
+      if (c0 && c0._it) { document.body.classList.add('browsing'); spotShow(c0._it, c0._rank); }
+    }
     if (!defs.length && !(v.sections || []).some(s => s.items.length)) rows.append(el('p', 'empty', v.empty || 'Hier gibt es noch nichts.'));
     // Fernbedienung: sofort eine sichtbare Auswahl (Abspielen oder erste Kachel), statt erst nach dem ersten Tastendruck
     const a = document.activeElement;
@@ -1782,7 +1842,7 @@ function channelLogo(it, onNone) {
   const im = new Image();
   let i = 0;
   im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.referrerPolicy = 'no-referrer';
-  im.onload = () => { if (memo === undefined) rememberLogo(key, i < official.length ? list[i] : ''); };
+  im.onload = () => { im.classList.add('ld'); if (memo === undefined) rememberLogo(key, i < official.length ? list[i] : ''); };
   im.onerror = () => {
     i++;
     if (i < list.length) im.src = list[i];
@@ -1796,6 +1856,7 @@ function lazyImg(src, onFail) {
   const im = new Image();
   im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.referrerPolicy = 'no-referrer';
   im.onerror = onFail;
+  im.onload = () => im.classList.add('ld');
   im.src = imgSrc(src);
   return im;
 }
@@ -1804,6 +1865,7 @@ function card(it, o = {}, ctx) {
   const live = it.kind === 'live';
   const c = navify(el('div', 'card ' + (live ? 'chan' : 'poster')));
   c.setAttribute('aria-label', it.name);
+  c._it = it; if (o.rank) c._rank = o.rank;
   c.onclick = o.onClick || (() => openItem(it, ctx));
   if (live) {
     // Sender: Logo frei auf dem Hintergrund, Name darunter
@@ -1845,7 +1907,7 @@ function buildRow(d) {
   const more = d.items.length > ROW_MAX;
   const showAll = () => go('grid', { title: d.title, items: d.items });
   if (d.action) h.append(button(null, d.action.label, d.action.onClick));
-  if (more) h.append(button(null, 'Alle anzeigen ›', showAll));
+  if (more) h.append(button('hdr-all', 'Alle anzeigen ›', showAll));
   const s = el('div', 'slider');
   for (const it of d.items.slice(0, ROW_MAX)) s.append(card(it, d.cardOpts && d.cardOpts(it), d.items));
   if (more) {
@@ -1980,6 +2042,74 @@ async function surprise() {
   toast('Überraschung: ' + it.name);
   playItem(it);
 }
+/* ---------- Info-Bereich (Fernseher): zeigt den ausgewählten Titel wie bei Netflix ---------- */
+let spotTimer = 0, spotCur = null, spotLayer = 0, spotToken = 0;
+const NEW_SECS = 14 * 86400;
+function spotBadges(it, rank) {
+  const b = [];
+  const base = it.kind === 'resume' ? it.e : it;
+  if (rank) b.push(['hot', `Platz ${rank} heute`]);
+  if (it.kind === 'resume') b.push(['hot', it.e.upNext ? 'Nächste Folge' : 'Weiterschauen' + (it.e.d > 60 && it.e.t ? ` · noch ${Math.max(1, Math.round((it.e.d - it.e.t) / 60))} Min.` : '')]);
+  else if (it.added && Date.now() / 1000 - it.added < NEW_SECS) b.push(['', 'Neu']);
+  if (it.kind === 'live') {
+    const q = qualityOf(it).label; if (q) b.push(['', q]);
+    const st = chanStatus(it.id); if (st) b.push(['', DOT_TITLE[st]]);
+    if (it.archive) b.push(['', 'Zurückschauen möglich']);
+  } else if (base.kind === 'movie' || base.kind === 'series') {
+    if (isFav(base)) b.push(['', 'In meiner Liste']);
+    const r = ratings()[rateKey(base)]; if (r === 2) b.push(['', '❤ Super']); else if (r === 1) b.push(['', '👍 Gefällt mir']);
+  }
+  return b;
+}
+function spotImage(url, mode, upgrade) {
+  const layers = $('#spot').querySelectorAll('.sbg'), tok = ++spotToken;
+  const show = () => {
+    if (tok !== spotToken) return;
+    const next = layers[spotLayer ^ 1];
+    next.className = 'sbg' + (mode ? ' ' + mode : '');
+    next.style.backgroundImage = url ? `url("${url.replace(/"/g, '%22')}")` : 'none';
+    next.classList.add('on'); layers[spotLayer].classList.remove('on'); spotLayer ^= 1;
+  };
+  if (!url) return show();
+  // besseres Bild (z. B. Hintergrund aus den Film-Details) fehlt: das angezeigte Poster behalten
+  const im = new Image(); im.referrerPolicy = 'no-referrer'; im.onload = show; im.onerror = () => { if (upgrade) return; url = ''; show(); }; im.src = url;
+}
+function spotShow(it, rank) {
+  if (!it || it === spotCur) return;
+  spotCur = it;
+  const sp = $('#spot'), base = it.kind === 'resume' ? it.e : it;
+  sp.querySelector('h1').textContent = base.kind === 'ep' ? pretty(base.name).title : it.name;
+  const bd = sp.querySelector('.badges'); setKids(bd, ...spotBadges(it, rank).map(([c, t]) => el('span', c, t)));
+  fillMeta(sp.querySelector('.meta'), it.kind === 'resume' ? { year: '', genre: base.genre } : it);
+  const plot = sp.querySelector('.plot');
+  plot.textContent = it.kind === 'resume' ? (base.sub || '') : it.kind === 'live' ? (it.catName || '') : (it.plot || '');
+  if (it.kind === 'live') spotImage(it.img ? imgSrc(it.img) : '', 'logo');
+  else spotImage(imgSrc(it.backdrop || base.img || it.img), it.backdrop ? '' : 'contain');
+  // Filme: Hintergrundbild, Beschreibung und Laufzeit kommen aus den Film-Details (gemerkt)
+  if (it.kind === 'movie' || (it.kind === 'resume' && base.kind === 'movie')) {
+    getVodInfo(base.id).then(d => {
+      if (spotCur !== it) return;
+      const i = d.info || {};
+      if (it.kind === 'movie') fillMeta(sp.querySelector('.meta'), { ...it, year: year(i.releasedate) || it.year, rating: i.rating || it.rating, genre: i.genre, duration: i.duration });
+      if (it.kind === 'movie' && !plot.textContent) plot.textContent = i.plot || i.description || '';
+      const bg = first(i.backdrop_path); if (bg) spotImage(imgSrc(bg), '', true);
+    }).catch(() => {});
+  }
+}
+// Auswahl auf einer Kachel in einer Reihe: Info-Bereich zeigen und (kurz verzögert) befüllen
+function spotFocus(card) {
+  document.body.classList.add('browsing');
+  clearTimeout(spotTimer);
+  spotTimer = setTimeout(() => { if (document.activeElement === card) spotShow(card._it, card._rank); }, LITE ? 220 : 150);
+}
+function spotOff() { document.body.classList.remove('browsing'); clearTimeout(spotTimer); spotCur = null; }
+if (TV) document.addEventListener('focusin', e => {
+  const t = e.target;
+  if (!t || !t.closest || layer() !== document.body) return;
+  if (t._it && t.closest('#rows .slider')) spotFocus(t);
+  else if (t.closest('#nav') && $('#main').classList.contains('spotpage')) { /* Seite ohne Titelbild: Info-Bereich bleibt */ }
+  else if (!t.closest('#rows .row')) spotOff();   // Menü, Titelbild, Raster, Vereinsspiel-Kasten …: normal scrollen
+});
 function hero(it, withSurprise) {
   if (!it) return null;
   const h = el('section', 'hero'), bg = el('div', 'hero-bg'), c = el('div', 'hero-content');
@@ -2770,6 +2900,7 @@ function showApp() {
 }
 
 function showLogin() {
+  if (TV) spotOff();
   if (!$('#player').hidden || overlays.length) { while (overlays.length) overlays.pop()(); }
   stopPlayback();
   $('#menu').hidden = true;
@@ -2892,6 +3023,7 @@ function syncChips() {
 }
 function showSetup(firstRun) {
   setupFirst = !!firstRun;
+  if (TV) spotOff();
   while (overlays.length) overlays.pop()();
   stopPlayback();
   $('#menu').hidden = true; $('#main').hidden = true; $('#login').hidden = true; $('#setup').hidden = false;
@@ -3123,11 +3255,23 @@ function move(dir, rapid) {
     if (main + cross < score) { score = main + cross; best = e; }
   }
   if (!best) return;
+  // aus dem Inhalt hoch ins Menü: auf den aktuellen Reiter (wie bei Netflix), nicht auf das nächstgelegene Element
+  if (TV && dir === 'up' && best.closest('#nav') && !cur.closest('#nav')) best = $('.links button.on') || best;
   best.focus({ preventScroll: true });
   // schnelles Drücken/Halten: sofort springen statt jedes Mal eine neue Scroll-Animation zu starten (die ruckelt)
   const now = performance.now(); rapid = rapid || now - lastMoveAt < 350; lastMoveAt = now;
   const sb = LITE || rapid ? 'auto' : 'smooth';
   runLazyChecks();
+  // Fernseher: ausgewählte Reihe direkt unter dem Info-Bereich, ausgewählte Kachel links (Reihe gleitet)
+  const slider = TV && root === document.body && best.closest('#rows .slider');
+  if (slider || (TV && root === document.body && best.closest('#rows .row h2'))) {
+    const row = best.closest('.row');
+    window.scrollTo({ top: Math.max(0, row.getBoundingClientRect().top + window.pageYOffset - innerHeight * 0.5 - 6), behavior: sb });
+    // Lage ohne die Vergrößerung der ausgewählten Kachel (offsetLeft statt Bildschirm-Position)
+    if (slider) slider.scrollTo({ left: Math.max(0, best.offsetLeft - slider.firstElementChild.offsetLeft), behavior: sb });
+    return;
+  }
+  if (TV && (best.closest('nav') || best.closest('.hero'))) { if (!$('#main').classList.contains('spotpage')) spotOff(); window.scrollTo({ top: 0, behavior: sb }); return; }
   if (best.closest('nav')) window.scrollTo({ top: 0, behavior: sb });
   else best.scrollIntoView({ block: dir === 'up' || dir === 'down' ? 'center' : 'nearest', inline: 'nearest', behavior: sb });
 }
@@ -3181,6 +3325,14 @@ document.addEventListener('keydown', e => {
 // Rückgabe true = es gab etwas zum Zurückgehen; false = wir sind auf der Startseite (App darf schließen).
 window.__appBack = function () {
   if (!$('#menu').hidden) { $('#menu').hidden = true; $('#avatar').focus(); return true; }
+  // wie bei Netflix: aus einer Reihe zuerst nach oben ins Menü
+  if (TV && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset > 40 &&
+      !$('#nav').contains(document.activeElement)) {
+    if (!$('#main').classList.contains('spotpage')) spotOff();
+    window.scrollTo(0, 0);
+    const b = $('.links button.on') || $('.links button'); if (b) b.focus({ preventScroll: true });
+    return true;
+  }
   if ($('#q') === document.activeElement && $('#q').value) { $('#q').value = ''; $('#q').blur(); if (current === 'search') history.back(); return true; }
   if (overlays.length) { history.back(); return true; }
   if (!$('#setup').hidden) { if (!setupFirst) closeSetup(); return true; }
@@ -3190,12 +3342,23 @@ window.__appBack = function () {
 };
 
 /* ---------- Start ---------- */
+// Startanimation (Fernseher): IPFLIX-Schriftzug, bis die Startseite steht (mind. 1,1 s, höchstens 6 s)
+let splashOff = () => {};
+if (TV) {
+  const sp = el('div'); sp.id = 'splash'; sp.append(el('b', null, 'IPFLIX')); document.body.append(sp);
+  const t0 = Date.now();
+  splashOff = () => {
+    if (!sp.isConnected || sp.classList.contains('out')) return;
+    setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 500); }, Math.max(0, 1100 - (Date.now() - t0)));
+  };
+  setTimeout(() => splashOff(), 6000);
+}
 if (cfg) {
   if (HP || APP) cfg.proxy = '';
   if (APP && window.NativePlayer.warm) { try { window.NativePlayer.warm(base()); } catch (e) {} }   // schnellerer erster Start
   history.replaceState({ name: 'home', id: 0 }, '');
-  if (!store.get('setupDone', false)) showSetup(true);
-  else { showApp(); render('home', null); }
+  if (!store.get('setupDone', false)) { showSetup(true); splashOff(); }
+  else { showApp(); render('home', null).then(splashOff, splashOff); }
   // Bei jedem Start im Hintergrund auf den neuesten Stand bringen (neue Filme, Folgen, Sender)
   setTimeout(() => refreshLists('start'), 8000);
   setTimeout(pruneLists, 20000);
@@ -3217,6 +3380,7 @@ if (cfg) {
   startupCheck(1);
 } else {
   showLogin();
+  splashOff();
 }
 </script>
 </body>
