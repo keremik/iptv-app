@@ -567,26 +567,10 @@ function button(cls, text, onClick) {
   return b;
 }
 function navify(e) { e.tabIndex = 0; e.dataset.nav = ''; e.setAttribute('role', 'button'); return e; }
-// Profile: Verlauf, Liste, Empfehlungen, Verein, Bewertungen und Suchverlauf gehören zum Profil,
-// alles andere (Anmeldung, Bild, Messwerte) zum Gerät. Das erste Profil (p0) nutzt die bisherigen Schlüssel.
-const PROFILE_KEYS = new Set(['resume', 'seriesLast', 'favs', 'prefs', 'team', 'teamInfo', 'fixtures', 'ratings', 'searches']);
-let PROFILE = (() => { try { return JSON.parse(localStorage.getItem('profileCur')) || 'p0'; } catch (e) { return 'p0'; } })();
-const pkey = k => PROFILE !== 'p0' && PROFILE_KEYS.has(k) ? PROFILE + ':' + k : k;
 const store = {
-  get(k, d) { try { const v = JSON.parse(localStorage.getItem(pkey(k))); return v == null ? d : v; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(pkey(k), JSON.stringify(v)); } catch (e) {} },
-  del(k) { try { localStorage.removeItem(pkey(k)); } catch (e) {} },
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const PCOLORS = ['#e50914', '#2b6cb0', '#38a169', '#d69e2e', '#805ad5', '#dd6b20', '#319795'];
-function profiles() {
-  let l = store.get('profiles', null);
-  if (!Array.isArray(l) || !l.length) l = [{ id: 'p0', name: 'Ich', color: PCOLORS[1], kids: false, pin: '' }];
-  return l;
-}
-const curProfile = () => profiles().find(x => x.id === PROFILE) || profiles()[0];
-const KIDS = !!curProfile().kids;
-// Kinderprofil: nur Kinder- und Familieninhalte (Kategorie oder Name)
-const KIDS_RE = /\b(kinder|kind|kids?|child|children|cocuk|cocuklar|animation|animasyon|animiert|zeichentrick|cartoons?|disney|pixar|dreamworks|nick|nickelodeon|nick ?jr|kika|super ?rtl|toggo|junior|baby ?tv|minika|boomerang|family|familie|familien|aile|anime)\b/;
 // Sparmodus: Automatisch (schwaches Gerät erkannt), immer an oder aus
 let liteMode = store.get('liteMode', 'auto');
 function applyLite() {
@@ -1121,10 +1105,6 @@ async function grouped(k) {
   return res;
 }
 async function groupedRaw(k, cats, all) {
-  if (KIDS) {
-    const catName = {}; cats.forEach(c => { catName[String(c.category_id)] = c.category_name; });
-    all = all.filter(it => KIDS_RE.test(fold(catName[String(it.cat)] || '')) || KIDS_RE.test(fold(it.name)));
-  }
   if (all.length && all[0].lang === undefined) {
     // Sprache je Eintrag: "(TR-) Film" zählt vor der Kategorie. Sender brauchen sie für das Logo,
     // Filme und Serien für die Vorschläge (nur gewählte Sprachen, eine Fassung je Film).
@@ -2828,7 +2808,7 @@ $('#teamCheck').onclick = async () => {
 $('#setupForm').onsubmit = e => {
   e.preventDefault();
   const t = $('#teamIn').value.trim();
-  if (t !== team) { team = t; store.set('team', team); store.del('fixtures'); store.del('teamInfo'); }
+  if (t !== team) { team = t; store.set('team', team); localStorage.removeItem('fixtures'); localStorage.removeItem('teamInfo'); }
   const langChanged = sLangs.slice().sort().join() !== langs.slice().sort().join();
   setLangs(sLangs);
   maxRes = sRes; store.set('maxRes', maxRes);
