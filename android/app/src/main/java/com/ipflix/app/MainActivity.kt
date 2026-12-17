@@ -893,7 +893,8 @@ class MainActivity : AppCompatActivity() {
         if (am.isLowRamDevice) return true
         val mi = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mi)
-        mi.totalMem in 1..1_600_000_000L
+        // bis 2,5 GB (z. B. Xiaomi TV Stick 4K mit 2 GB): sparsame Darstellung, damit das Scrollen flüssig bleibt
+        mi.totalMem in 1..2_600_000_000L
       } catch (e: Exception) { false }
     }
     @JavascriptInterface fun play(url: String, live: Boolean, title: String, startSec: Int, alt: String): Int {

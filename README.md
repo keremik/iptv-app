@@ -49,6 +49,10 @@ Gerät und braucht keinen fremden Server.
   TMDB-Schlüssel (Einstellungen) wird der Trailer in der Sprache des Films gesucht, sonst kommt er vom Anbieter. Er läuft
   im YouTube-Player in der App. Dazu „YouTube-Suche“: ein eingebauter Browser mit der Suche „… trailer deutsch“ bzw.
   „… fragman“ (hoch/runter springt von Treffer zu Treffer, OK öffnet, Zurück schließt).
+- **Flüssige Bedienung auch auf schwachen Sticks:** Die Fernbedienung sucht das nächste Ziel nur in der Nachbarschaft
+  (aktuelle und nächste Reihe), schnelles Drücken springt ohne Scroll-Animation, gehaltene Tasten höchstens alle 70 ms,
+  neue Reihen werden einzeln pro Bild nachgebaut, Gruppierung und Sortierung der Listen werden gemerkt.
+  „Darstellung: Automatisch“ nutzt bis 2,5 GB Arbeitsspeicher (z. B. Xiaomi TV Stick 4K) die sparsame Darstellung.
 - **Bild:** bis 4K, Hardware-Decoder, Bildwiederholrate passend zur Sendung (50 Hz / 24 Hz, abschaltbar).
 
 ## Aufbau
