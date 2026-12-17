@@ -24,8 +24,11 @@ Gerät und braucht keinen fremden Server.
   - **Intro überspringen:** Springt man in zwei Folgen einer Serie an derselben Stelle vorwärts, merkt sich die App das
     Intro und zeigt dort ab dann „Intro überspringen“.
   - **Schlaf-Timer** (Zahnrad): 30/60/90/120 Minuten; eine Minute vorher Warnung, jede Taste verlängert um 15 Minuten.
-- **Lieblingsverein:** nächstes Spiel mit den Sendern, die es zeigen (TheSportsDB, Programm des Anbieters,
-  `app-ui/broadcast.json`).
+- **Lieblingsverein:** nächstes Spiel nur mit den Sendern, auf denen es wirklich läuft (TheSportsDB, Programm des
+  Anbieters, `app-ui/broadcast.json`). Keine Vereins-, Nachrichten- oder sonstigen Sportsender mehr. Feste Regeln für
+  2026/27, falls weder die Recherche noch das Programm den Sender nennen: Süper Lig → beIN Sports 1, Europapokal → TRT 1
+  (ab 2027/28 Exxen, dann nur noch per Programm), Türkiye Kupası → ATV oder A Spor. Im Programm zählen nur Sendungen beim
+  Rechteinhaber (z. B. bei Ligaspielen nur beIN Sports, nicht beIN Sports Haber).
 - **Flüssig und ausfallsicher:**
   - Im Hintergrund (Home-Taste, Fernseher aus) gibt Live die Verbindung zum Anbieter frei und verbindet beim Zurückkommen neu.
   - Live startet mit 2,5 s Polster, kurze Aussetzer des Anbieters bleiben unsichtbar.
@@ -58,6 +61,11 @@ Gerät und braucht keinen fremden Server.
   Reihe steht immer direkt darunter, die ausgewählte Kachel immer links; hoch/runter springt von Reihe zu Reihe, hoch ins
   Menü landet auf dem aktuellen Reiter. Zurück führt aus den Reihen erst nach oben ins Menü. Details als Vollbild,
   Startanimation, Bilder blenden sanft ein.
+- **Serien-Fortschritt:** „Weiterschauen“ zeigt Staffel/Folge und Restzeit („S2 F3 · noch 30 Min.“), der Info-Bereich
+  dazu Folgentitel und -handlung. In den Seriendetails haben gesehene Folgen einen Haken („✓ Gesehen“), die angefangene
+  Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
+  Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
+  in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
 - **Wie bei Netflix:**
   - **Top 10 heute** (Filme und Serien, mit Rangnummern; Trends von TMDB, nur mit TMDB-Schlüssel).
   - **Bewerten** in den Details: 👎 / 👍 / ❤. Beeinflusst die Empfehlungen, abgelehnte Titel werden nicht mehr vorgeschlagen.
