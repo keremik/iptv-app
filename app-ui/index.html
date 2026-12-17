@@ -70,9 +70,6 @@
   .btn.more { background: rgba(109,109,110,.7); color: #fff; }
   a.btn { text-decoration: none; }
   .btn.trailer-search { padding-left: 16px; padding-right: 16px; }
-  #trailer { position: fixed; inset: 0; z-index: 60; background: #000; }
-  #trailer iframe { width: 100%; height: 100%; border: 0; }
-  #trailer .hint { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.6); padding: 6px 14px; border-radius: 6px; font-size: 14px; color: #ccc; pointer-events: none; transition: opacity .6s; }
   .btn.more:hover { background: rgba(109,109,110,.4); }
   .btn.red { background: var(--accent); color: #fff; width: 100%; padding: 14px; }
   .btn.round { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.6);
@@ -470,10 +467,10 @@
       <div class="chips"><button type="button" class="chip" id="storeClear">Zwischenspeicher leeren</button></div>
     </div>
     <div class="sgroup" id="tmdbGroup">
-      <h3>Trailer auf Deutsch und Türkisch (TMDB)</h3>
-      <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB startet „Trailer“ direkt den deutschen bzw. türkischen
-        Trailer. So bekommst du ihn: themoviedb.org → Konto anlegen → Einstellungen → API → Schlüssel anfordern
-        (Developer, privater Zweck) → den „API-Schlüssel“ (32 Zeichen) hier eintragen. Ohne Schlüssel gibt es die YouTube-Suche in der App.</p>
+      <h3>Top 10 und fehlende Poster (TMDB)</h3>
+      <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB zeigt die Startseite „Top 10 heute“, und Titel ohne Bild
+        bekommen ihr Poster. So bekommst du ihn: themoviedb.org → Konto anlegen → Einstellungen → API → Schlüssel anfordern
+        (Developer, privater Zweck) → den „API-Schlüssel“ (32 Zeichen) hier eintragen.</p>
       <div class="teamrow"><input id="tmdbIn" placeholder="API-Schlüssel (32 Zeichen)" autocomplete="off" spellcheck="false"><button type="button" class="btn more" id="tmdbCheck">Prüfen</button></div>
       <p id="tmdbRes" class="hint"></p>
     </div>
@@ -2189,21 +2186,15 @@ function hero(it, withSurprise) {
 
 /* ---------- Details ---------- */
 /* ---------- Trailer ----------
-   Den Trailer liefert der Anbieter (youtube_trailer). Er läuft im offiziellen YouTube-Player direkt in der App.
-   Dazu ein Knopf für die YouTube-Suche in der Sprache des Films (deutscher bzw. türkischer Trailer). */
-function ytId(v) {
-  const t = String(v || '').trim();
-  if (/^[\w-]{11}$/.test(t)) return t;
-  const m = /(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/.exec(t);
-  return m ? m[1] : '';
-}
+   Keine automatisch gewählten Trailer mehr (die vom Anbieter und von TMDB waren oft Kritiken oder englisch).
+   „Trailer suchen“ öffnet die YouTube-Suche in der Sprache des Films; in der App mit Fernbedienungs-Steuerung,
+   das gewählte Video läuft im Vollbild. */
 const filmLang = it => it.lang || itemLang(it.raw) || '';
-const LANG_WORD = { de: 'Deutsch', tr: 'Türkisch', en: 'Englisch' };
 function trailerQuery(it, yr) {
   const lg = filmLang(it);
   return `${it.name}${yr ? ' ' + yr : ''} ${lg === 'tr' ? 'fragman' : lg === 'de' || !lg ? 'trailer deutsch' : 'trailer'}`;
 }
-// TMDB (Filmdatenbank): Trailer nach Sprache. Schlüssel v3 (32 Zeichen) oder Lese-Token (eyJ…)
+// TMDB (Filmdatenbank): Top 10 und fehlende Poster. Schlüssel v3 (32 Zeichen) oder Lese-Token (eyJ…)
 let tmdbKey = store.get('tmdbKey', '') || '';
 function tmdb(path, key = tmdbKey) {
   const k = String(key || '').trim();
@@ -2213,13 +2204,6 @@ function tmdb(path, key = tmdbKey) {
   return fetch(url, { headers: bearer ? { Authorization: 'Bearer ' + k, accept: 'application/json' } : { accept: 'application/json' }, signal: ctl.signal })
     .then(r => { clearTimeout(t); if (r.status === 401) throw new Error('Schlüssel ungültig'); if (!r.ok) throw new Error('TMDB ' + r.status); return r.json(); });
 }
-const pickVideo = list => {
-  const v = (list || []).filter(x => x.site === 'YouTube' && ytId(x.key));
-  const score = x => (x.type === 'Trailer' ? 4 : x.type === 'Teaser' ? 2 : 0) + (x.official ? 1 : 0);
-  v.sort((a, b) => score(b) - score(a) || String(b.published_at || '').localeCompare(String(a.published_at || '')));
-  return v[0] ? v[0].key : '';
-};
-const trailerMemo = {};
 // Poster von TMDB, wenn der Anbieter keins liefert (nur mit Schlüssel; Ergebnis wird gemerkt)
 const posterMemo = {};
 function tmdbPoster(it) {
@@ -2232,64 +2216,15 @@ function tmdbPoster(it) {
   const q = id ? tmdb(`${kind}/${id}?language=${lg}`) : tmdb(`search/${kind}?query=${encodeURIComponent(it.name)}&language=${lg}`).then(r => (r.results || [])[0] || {});
   return (posterMemo[mk] = q.then(d => d && d.poster_path ? 'https://image.tmdb.org/t/p/w342' + d.poster_path : '').catch(() => ''));
 }
-// Bester Trailer: zuerst in der Sprache des Films (TMDB), dann der des Anbieters, dann Englisch
-async function findTrailer(it, providerRaw, tmdbId, yr) {
-  const lg = filmLang(it) === 'tr' ? 'tr' : 'de';
-  const mk = it.kind + it.id + lg;
-  if (trailerMemo[mk]) return trailerMemo[mk];
-  const prov = ytId(providerRaw);
-  let res = prov ? { id: prov, lang: '' } : null;
-  if (tmdbKey) {
-    try {
-      const kind = it.kind === 'series' ? 'tv' : 'movie';
-      let id = String(tmdbId || it.tmdb || '').replace(/\D/g, '');
-      if (!id) {
-        const q = `search/${kind}?query=${encodeURIComponent(it.name)}&language=${lg}-${lg.toUpperCase()}` + (yr ? (kind === 'tv' ? '&first_air_date_year=' : '&year=') + yr : '');
-        const r = await tmdb(q); id = r.results && r.results[0] ? String(r.results[0].id) : '';
-      }
-      if (id) {
-        const loc = lg === 'tr' ? 'tr-TR' : 'de-DE';
-        const own = pickVideo((await tmdb(`${kind}/${id}/videos?language=${loc}`)).results);
-        if (own) res = { id: own, lang: lg };
-        else if (!res) { const en = pickVideo((await tmdb(`${kind}/${id}/videos?language=en-US`)).results); if (en) res = { id: en, lang: 'en' }; }
-      }
-    } catch (e) {}
-  }
-  if (res) trailerMemo[mk] = res;
-  return res;
-}
-function playTrailer(id, it) {
-  const hl = filmLang(it) === 'tr' ? 'tr' : 'de';
-  const box = el('div'); box.id = 'trailer';
-  const f = document.createElement('iframe');
-  f.allow = 'autoplay; encrypted-media; fullscreen';
-  f.referrerPolicy = 'strict-origin-when-cross-origin';
-  f.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1&hl=${hl}&cc_lang_pref=${hl}&origin=${encodeURIComponent(location.origin)}`;
-  const hint = el('div', 'hint', 'Zurück beendet den Trailer');
-  box.append(f, hint);
-  document.body.append(box);
-  setTimeout(() => { hint.style.opacity = '0'; }, 4000);
-  const prev = document.activeElement;
-  pushOverlay(() => { box.remove(); if (prev && prev.focus) prev.focus({ preventScroll: true }); });
-  f.focus();
-}
 // YouTube-Suche in der Sprache des Films, im eingebauten Browser (die App bleibt offen)
 function searchTrailer(it, yr) {
-  const q = encodeURIComponent(trailerQuery(it, yr));
-  if (APP && window.NativePlayer.browse) { try { window.NativePlayer.browse('https://m.youtube.com/results?search_query=' + q); return; } catch (e) {} }
+  const q = encodeURIComponent(trailerQuery(it, yr)), hl = filmLang(it) === 'tr' ? 'tr' : 'de';
+  if (APP && window.NativePlayer.browse) { try { window.NativePlayer.browse(`https://m.youtube.com/results?search_query=${q}&hl=${hl}`); return; } catch (e) {} }
   window.open('https://www.youtube.com/results?search_query=' + q, '_blank', 'noopener');
 }
-async function addTrailer(acts, it, raw, yr, tmdbId) {
+function addTrailer(acts, it, yr) {
   if (acts.querySelector('.trailer-search')) return;
-  const search = button('btn more trailer-search', 'YouTube-Suche', () => searchTrailer(it, yr));
-  acts.append(search);
-  const t = await findTrailer(it, raw, tmdbId, yr);
-  if (!acts.isConnected) return;
-  if (t) {
-    const lbl = '▶  Trailer' + (t.lang && LANG_WORD[t.lang] ? ' (' + LANG_WORD[t.lang] + ')' : '');
-    const b = button('btn more trailer', lbl, () => playTrailer(t.id, it));
-    acts.insertBefore(b, acts.children[1] || null);
-  } else search.textContent = '▶  Trailer suchen';
+  acts.append(button('btn more trailer-search', '▶  Trailer suchen', () => searchTrailer(it, yr)));
 }
 // „Mehr wie dieser“: gleiche Genres zählen am meisten, dann gleiche Kategorie; nichts Abgelehntes, keine andere Fassung desselben Titels
 async function moreLikeThis(it) {
@@ -2364,7 +2299,7 @@ async function showDetails(it) {
       plot.textContent = i.plot || i.description || it.plot || '';
       fillMeta(meta, { ...it, year: year(i.releasedate) || it.year, rating: i.rating || it.rating, genre: i.genre, duration: i.duration });
       sideInfo([['Besetzung', i.cast || i.actors], ['Regie', i.director], ['Genres', i.genre]]);
-      addTrailer(acts, it, i.youtube_trailer || i.trailer, year(i.releasedate) || it.year, i.tmdb_id || i.tmdb);
+      addTrailer(acts, it, year(i.releasedate) || it.year);
     } else {
       eps.append(el('div', 'spinner small'));
       const d = await getSeriesInfo(it.id), i = d.info || {};
@@ -2373,7 +2308,7 @@ async function showDetails(it) {
       const seasons = Object.keys(d.episodes || {}).sort((a, b) => a - b);
       fillMeta(meta, { ...it, year: year(i.releaseDate) || it.year, rating: i.rating || it.rating, genre: i.genre, seasons: seasons.length });
       sideInfo([['Besetzung', i.cast], ['Regie', i.director], ['Genres', i.genre]]);
-      addTrailer(acts, it, i.youtube_trailer || i.trailer, year(i.releaseDate) || it.year, i.tmdb_id || i.tmdb);
+      addTrailer(acts, it, year(i.releaseDate) || it.year);
       // Folgenliste und Abspielen-Knopf zeigen den Stand; nach dem Schauen (Player zu) neu zeichnen
       const paint = () => {
         if (!eps.isConnected) { if (detailsRefresh === paint) detailsRefresh = null; return; }
@@ -3183,7 +3118,7 @@ function closeSetup() {
 }
 $('#tmdbCheck').onclick = async () => {
   const k = $('#tmdbIn').value.trim();
-  if (!k) { $('#tmdbRes').textContent = 'Kein Schlüssel: Trailer kommen vom Anbieter, dazu die YouTube-Suche.'; return; }
+  if (!k) { $('#tmdbRes').textContent = 'Kein Schlüssel: ohne „Top 10 heute“ und ohne Poster von TMDB.'; return; }
   $('#tmdbRes').textContent = 'Prüfe …';
   try { await tmdb('configuration', k); $('#tmdbRes').textContent = '✓ Schlüssel funktioniert.'; }
   catch (e) { $('#tmdbRes').textContent = e.message === 'Schlüssel ungültig' ? '✗ Schlüssel ungültig. Bitte genau so eintragen, wie er bei TMDB steht.' : 'Prüfung gerade nicht möglich (keine Verbindung).'; }
@@ -3210,7 +3145,7 @@ $('#setupForm').onsubmit = e => {
   probeOn = sProbe === 'on'; store.set('probeOn', probeOn);
   subSize = sSub; store.set('subSize', subSize); applySubSize();
   const nk = $('#tmdbIn').value.trim();
-  if (nk !== tmdbKey) { tmdbKey = nk; store.set('tmdbKey', tmdbKey); for (const k in trailerMemo) delete trailerMemo[k]; }
+  if (nk !== tmdbKey) { tmdbKey = nk; store.set('tmdbKey', tmdbKey); }
   store.set('setupDone', true);
   if (langChanged) { langMiss.clear(); clearCache(); }
   toast('Einstellungen gespeichert.');
