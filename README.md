@@ -53,6 +53,15 @@ Gerät und braucht keinen fremden Server.
   (aktuelle und nächste Reihe), schnelles Drücken springt ohne Scroll-Animation, gehaltene Tasten höchstens alle 70 ms,
   neue Reihen werden einzeln pro Bild nachgebaut, Gruppierung und Sortierung der Listen werden gemerkt.
   „Darstellung: Automatisch“ nutzt bis 2,5 GB Arbeitsspeicher (z. B. Xiaomi TV Stick 4K) die sparsame Darstellung.
+- **Wie bei Netflix:**
+  - **Top 10 heute** (Filme und Serien, mit Rangnummern; Trends von TMDB, nur mit TMDB-Schlüssel).
+  - **Bewerten** in den Details: 👎 / 👍 / ❤. Beeinflusst die Empfehlungen, abgelehnte Titel werden nicht mehr vorgeschlagen.
+  - **Mehr wie dieser** in den Details (gleiche Genres, dann gleiche Kategorie).
+  - **Überrasch mich** im Titelbild der Startseite: spielt einen passenden, noch nicht gesehenen Titel.
+  - **Zuletzt gesucht** beim Öffnen der Suche.
+  - **Tempo** 0,5× bis 1,5× im Zahnrad-Menü (Filme/Serien, gilt für den aktuellen Titel).
+  - **Schaust du noch?** nach 3 Stunden ohne Tastendruck (Live gibt dabei die Verbindung frei).
+  - **Untertitel-Größe** in den Einstellungen.
 - **Bild:** bis 4K, Hardware-Decoder, Bildwiederholrate passend zur Sendung (50 Hz / 24 Hz, abschaltbar).
 
 ## Aufbau
