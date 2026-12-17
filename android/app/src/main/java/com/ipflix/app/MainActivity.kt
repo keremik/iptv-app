@@ -159,6 +159,10 @@ class MainActivity : AppCompatActivity() {
   private var shownSeq = 0
   // ---------- Eingebauter Browser (z. B. YouTube-Suche nach einem Trailer) ----------
   private var browser: WebView? = null
+  // Fernbedienung für die Seite (Videos umrahmen, OK spielt im Vollbild): assets/web/ytnav.js
+  private val ytNav: String by lazy { try { assets.open("web/ytnav.js").bufferedReader().use { it.readText() } } catch (e: Exception) { "" } }
+  private var browserKeyAt = 0L
+  private fun injectNav(view: WebView) { if (ytNav.isNotEmpty()) try { view.evaluateJavascript(ytNav, null) } catch (e: Exception) {} }
   private fun openBrowser(url: String) {
     if (!url.startsWith("https://") && !url.startsWith("http://")) return
     closeBrowser()
@@ -176,6 +180,8 @@ class MainActivity : AppCompatActivity() {
         val sch = request.url.scheme ?: ""
         return !(sch == "https" || sch == "http")
       }
+      override fun onPageCommitVisible(view: WebView, url: String) { injectNav(view) }
+      override fun onPageFinished(view: WebView, url: String) { injectNav(view) }
       override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
         main.post { if (browser === view) { browser = null; try { root.removeView(view); view.destroy() } catch (e: Exception) {} ; webView.requestFocus() } }
         return true
@@ -1356,16 +1362,36 @@ class MainActivity : AppCompatActivity() {
       if (down && event.repeatCount == 0) stillAnswer(k != KeyEvent.KEYCODE_BACK)
       return true
     }
-    // Eingebauter Browser (YouTube-Trailer): hoch/runter springt von Link zu Link, Zurück geht zurück bzw. schließt
+    // Eingebauter Browser (YouTube-Trailer): die Pfeile wählen Videos (ytnav.js), OK spielt, Zurück schließt den Player,
+    // geht eine Seite zurück bzw. schließt den Browser. Nur beim Tippen im Suchfeld gehen links/rechts/OK an die Seite.
     browser?.let { b ->
+      val name = when (k) {
+        KeyEvent.KEYCODE_DPAD_UP -> "up"; KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+        KeyEvent.KEYCODE_DPAD_LEFT -> "left"; KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "ok"
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> "playpause"
+        else -> ""
+      }
+      if (name.isNotEmpty()) {
+        if (!down) return true
+        // gehaltene Taste: höchstens alle 120 ms ein Schritt
+        val now = SystemClock.uptimeMillis()
+        if (event.repeatCount > 0 && (name == "ok" || now - browserKeyAt < 120)) return true
+        browserKeyAt = now
+        val ev = KeyEvent(event)
+        b.evaluateJavascript("window.__ipfx?__ipfx.key('$name'):'native'") { r ->
+          if (browser !== b || r == null || !r.contains("native")) return@evaluateJavascript
+          b.dispatchKeyEvent(ev)
+          b.dispatchKeyEvent(KeyEvent.changeAction(ev, KeyEvent.ACTION_UP))
+        }
+        return true
+      }
       when (k) {
         KeyEvent.KEYCODE_BACK -> {
-          if (down && event.repeatCount == 0) { if (b.canGoBack()) b.goBack() else closeBrowser() }
-          return true
-        }
-        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP -> {
-          val shift = if (k == KeyEvent.KEYCODE_DPAD_UP) KeyEvent.META_SHIFT_ON else 0
-          b.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_TAB, event.repeatCount, shift))
+          if (down && event.repeatCount == 0) b.evaluateJavascript("window.__ipfx?__ipfx.back():false") { r ->
+            if (browser !== b || r == "true") return@evaluateJavascript
+            if (b.canGoBack()) b.goBack() else closeBrowser()
+          }
           return true
         }
         KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)

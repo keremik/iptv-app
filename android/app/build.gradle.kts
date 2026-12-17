@@ -23,8 +23,8 @@ android {
     applicationId = "com.ipflix.app"
     minSdk = 21
     targetSdk = 34
-    versionCode = 29
-    versionName = "4.6"
+    versionCode = 30
+    versionName = "4.7"
   }
   buildTypes {
     getByName("release") {
@@ -54,6 +54,7 @@ tasks.register<Copy>("syncWeb") {
   from(rootProject.file("../app-ui/index.html"))
   from(rootProject.file("../app-ui/broadcast.json"))
   from(rootProject.file("../app-ui/icon.png"))
+  from(rootProject.file("../app-ui/ytnav.js"))
   into(layout.projectDirectory.dir("src/main/assets/web"))
 }
 tasks.register<Copy>("syncWebLib") {

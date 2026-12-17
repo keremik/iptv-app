@@ -48,10 +48,11 @@ Gerät und braucht keinen fremden Server.
   4 s lang ohne Bild geöffnet; nur wenn nichts läuft, nie mehr als eine Verbindung, höchstens 40 Prüfungen in 10 Minuten).
 - **Ton-Versatz und Ton-Test:** Einstellungen → Ton-Versatz. Der Ton-Test zeigt Blitz und Piepton exakt gleichzeitig
   und die Messung des Players; mit links/rechts in 10-ms-Schritten (hoch/runter 50 ms) nachstellen.
-- **Trailer in der App:** „▶ Trailer (Deutsch/Türkisch)“ in den Film- und Seriendetails. Mit einem kostenlosen
-  TMDB-Schlüssel (Einstellungen) wird der Trailer in der Sprache des Films gesucht, sonst kommt er vom Anbieter. Er läuft
-  im YouTube-Player in der App. Dazu „YouTube-Suche“: ein eingebauter Browser mit der Suche „… trailer deutsch“ bzw.
-  „… fragman“ (hoch/runter springt von Treffer zu Treffer, OK öffnet, Zurück schließt).
+- **Trailer suchen:** in den Film- und Seriendetails. Öffnet die YouTube-Suche in der Sprache des Films („… trailer deutsch“
+  bzw. „… fragman“) in der App. Die Fernbedienung wählt die Videos direkt (roter Rahmen, Pfeile in alle Richtungen, nach
+  unten werden weitere Treffer nachgeladen); OK spielt das Video im Vollbild (OK Pause/Weiter, ◀ ▶ 10 Sekunden), Zurück
+  führt zur Trefferliste und dann zu IPFLIX. Hoch bis ins Suchfeld, OK öffnet die Tastatur für eine andere Suche.
+  Automatisch gewählte Trailer gibt es nicht mehr (die vom Anbieter und von TMDB waren oft Kritiken oder englisch).
 - **Flüssige Bedienung auch auf schwachen Sticks:** Die Fernbedienung sucht das nächste Ziel nur in der Nachbarschaft
   (aktuelle und nächste Reihe), schnelles Drücken springt ohne Scroll-Animation, gehaltene Tasten höchstens alle 70 ms,
   neue Reihen werden einzeln pro Bild nachgebaut, Gruppierung und Sortierung der Listen werden gemerkt.
