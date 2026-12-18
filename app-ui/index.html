@@ -170,6 +170,9 @@
   .modal .more-like h3 { margin: 8px 0 12px; font-size: 20px; }
   .modal .more-like .slider { padding-left: 0; }
   .recent { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 24px; }
+  .no-gap .recent > * { margin: 0 10px 10px 0; }
+  .search-cats { margin-top: -10px; }
+  .search-hint { color: var(--muted); font-size: 15px; margin: -6px 0 14px; }
   .more-card { display: flex; align-items: center; justify-content: center; color: var(--muted); font-weight: 700; background: #1f1f1f; }
   @media (hover: hover) { .card:hover { transform: scale(1.08); z-index: 3; box-shadow: 0 10px 24px rgba(0,0,0,.75); } }
   .card:focus-visible { transform: scale(1.08); z-index: 3; outline: 3px solid #fff; outline-offset: 0; }
@@ -261,10 +264,26 @@
   .ep.cur { background: #262626; box-shadow: inset 4px 0 0 var(--accent); }
   .ep .t .tag { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; color: #fff;
                 background: var(--accent); border-radius: 3px; padding: 2px 7px; margin: 0 0 6px; }
+  .eptools { display: flex; align-items: center; gap: 12px; }
+  .no-gap .eptools > * + * { margin-left: 12px; }
+  .btn.seasonmark { padding: 8px 16px; font-size: 15px; }
+  .btn.seasonmark.on { color: #46d369; }
+  .ep .wmark { flex: none; width: 38px; height: 38px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
+               background: transparent; color: rgba(255,255,255,.35); font-size: 18px; font-weight: 700; cursor: pointer; }
+  .ep .wmark.on { border-color: #46d369; color: #46d369; }
+  .ep .wmark:hover, .ep .wmark:focus { border-color: #fff; color: #fff; background: rgba(255,255,255,.15); outline: none; }
+  .ep .wmark.on:focus { background: #46d369; border-color: #46d369; color: #000; }
   .resume-hint { margin: 12px 0 0; font-size: 15px; font-weight: 700; color: #e5e5e5; }
   .resume-hint .bar { display: inline-block; vertical-align: middle; width: 120px; height: 4px; margin-right: 10px; background: rgba(255,255,255,.3); }
   .resume-hint .bar i { display: block; height: 100%; background: var(--accent); }
   #spot .epline { font-size: 18px; font-weight: 700; margin: 0 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Live: laufende Sendung im Info-Bereich (Fortschritt, Uhrzeit, was danach kommt) */
+  #spot .lnow { display: flex; align-items: center; font-size: 15px; color: #ddd; margin: 0 0 6px; white-space: nowrap; }
+  #spot .lnow .lbar { display: inline-block; flex: none; width: 140px; height: 4px; margin-right: 12px; background: rgba(255,255,255,.3); }
+  #spot .lnow .lbar i { display: block; height: 100%; background: var(--accent); }
+  #spot .lnext { font-size: 15px; color: #bcbcbc; margin: 0 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #spot .lnext b { color: #fff; font-weight: 700; margin-right: 8px; }
+  #spot.lv .plot { -webkit-line-clamp: 2; }
 
   /* Player */
   #player { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 60; background: #000; }
@@ -334,6 +353,8 @@
     .ep { padding: 12px 8px; gap: 10px; }
     .ep .n { display: none; }
     .ep .thumb { width: 110px; }
+    .btn.seasonmark { padding: 6px 10px; font-size: 13px; }
+    .ep .wmark { width: 32px; height: 32px; font-size: 15px; }
     .login-card { padding: 32px 22px; }
   }
 
@@ -578,7 +599,7 @@ window.__player = {
     listsMaybeRefresh('resume', 10 * 60e3); if (nowPlaying && nowPlaying.live && !liveSession) liveSession = { it: nowPlaying.it, start: 0 }; },
   switch: function (step) { switchChannel(+step); },
   // Senderliste im Player: Eintrag gewählt / vorheriger Sender / Sendernummer eingetippt
-  pick: function (i) { const np = nowPlaying; if (np && np.live && np.list[i]) playLive(np.list[i], np.list); },
+  pick: function (i) { const np = nowPlaying, it = np && np.live && np.list[(np.chanOff || 0) + (+i)]; if (it) playLive(it, np.list); },
   prev: function () { if (prevLive) playLive(prevLive.it, prevLive.list); else pnote('Noch kein vorheriger Sender.'); },
   num: function (n) { playNumber(+n); },
   // nächste Folge sofort (OK beim Countdown)
@@ -599,9 +620,12 @@ let prevLive = null;
 function sendChannels() {
   const np = nowPlaying;
   if (!APP || !np || !np.live || !window.NativePlayer.channels) return;
+  // höchstens 500 Einträge, rund um den laufenden Sender (sonst fehlt er in sehr großen Kategorien in der Liste)
+  const off = Math.max(0, Math.min(np.idx - 250, np.list.length - 500));
+  np.chanOff = off;
   try {
-    window.NativePlayer.channels(JSON.stringify(np.list.slice(0, 500).map(x => [x.num ? String(x.num) : '', x.name, qualityOf(x).label])),
-                                 np.idx, prevLive ? prevLive.it.name : '');
+    window.NativePlayer.channels(JSON.stringify(np.list.slice(off, off + 500).map(x => [x.num ? String(x.num) : '', x.name, qualityOf(x).label])),
+                                 np.idx - off, prevLive ? prevLive.it.name : '');
   } catch (e) {}
 }
 function playNumber(n) {
@@ -1083,7 +1107,11 @@ function paintDot(dot, id) {
   dot.className = 'dot' + (st ? ' ' + st : '');
   dot.title = DOT_TITLE[st] || '';
 }
-function paintDots(id) { document.querySelectorAll('.chan[data-sid="' + String(id).replace(/"/g, '') + '"] .dot').forEach(d => paintDot(d, id)); }
+function paintDots(id) {
+  document.querySelectorAll('.chan[data-sid="' + String(id).replace(/"/g, '') + '"] .dot').forEach(d => paintDot(d, id));
+  // Info-Bereich zeigt diesen Sender: Status (läuft flüssig / gestört) gleich mit aktualisieren
+  if (TV && spotCur && spotCur.kind === 'live' && String(spotCur.id) === String(id)) setKids($('#spot .badges'), ...spotBadges(spotCur).map(([c, t]) => el('span', c, t)));
+}
 let probing = '', probeQueue = [], probeTimer = 0;
 const probeLog = [];                   // Zeitpunkte der letzten Prüfungen (Obergrenze gegen zu viele Verbindungen)
 function probeCan() {
@@ -1421,7 +1449,7 @@ function go(name, arg, mode = 'push') {
     const st = { name, id };
     if (mode === 'push') history.pushState(st, ''); else history.replaceState(st, '');
   }
-  render(name, arg);
+  return render(name, arg);
 }
 
 window.addEventListener('popstate', e => {
@@ -1440,13 +1468,13 @@ async function render(name, arg) {
   const token = ++viewToken;
   renderFailed = false;
   if (TV) spotOff();
+  const retype = name === 'search' && current === 'search';   // Suche beim Tippen: alte Treffer bis zum Austausch stehen lassen (kein Flackern)
   current = name; currentArg = arg;
   if (name !== 'search') { $('#q').value = ''; $('.searchbox').classList.remove('open'); $('#q').tabIndex = -1; }
   document.querySelectorAll('.links button').forEach(b => b.classList.toggle('on', b.dataset.view === name));
   showApp();
   const main = $('#main');
-  main.className = 'plain';
-  setKids(main, el('div', 'spinner'));
+  if (!retype) { main.className = 'plain'; setKids(main, el('div', 'spinner')); }
   if (name !== 'search') window.scrollTo(0, 0);
   try {
     const v = await VIEWS[name](arg);
@@ -1461,7 +1489,7 @@ async function render(name, arg) {
     for (const s of v.sections || []) {
       if (!s.items.length) continue;
       if (s.title) rows.append(el('h2', 'section-title', s.title));
-      lazyGrid(rows, s.items);
+      lazyGrid(rows, s.items, s.cardOpts);
     }
     const defs = (v.rows || []).filter(d => d && d.items && d.items.length);
     lazyRows(rows, defs);
@@ -1699,7 +1727,7 @@ const VIEWS = {
       ? becauseRow('series', sS) || becauseRow('movie', sM)
       : becauseRow('movie', sM) || becauseRow('series', sS);
     const rows = [resumeRow(), top10Row('movie', sM), top10Row('series', sS),
-      { title: 'Zuletzt gesehene Sender', items: recentChannels(L.all, 12) },
+      { id: 'row-recent', title: 'Zuletzt gesehene Sender', items: recentChannels(L.all, 12) },
       { title: 'Deine Sender', items: topChannels(L.all, 14) },
       { title: 'Empfohlen für dich', items: mix(recM, recS).slice(0, 40) },
       favRow(), because,
@@ -1711,6 +1739,7 @@ const VIEWS = {
       if (S.groups[i]) rows.push({ title: rowTitle('Serien', S.groups[i].title), items: S.groups[i].items });
       if (L.groups[i + 1] && i < 3) rows.push({ title: rowTitle('Live TV', L.groups[i + 1].title), items: L.groups[i + 1].items });
     }
+    checkNewEpisodes(S.items);
     return { hero: hero(pickHero(recM) || pickHero(sM) || pickHero(sS), true), top: [matchBox(L.items, L.all)], rows };
   },
   async live() {
@@ -1725,9 +1754,10 @@ const VIEWS = {
     let nTop = L.groups.findIndex(g => !g.kind || !(g.kind.lang === 'tr' || g.kind.lang === 'de') || !(g.kind.sport || g.kind.general));
     if (nTop < 0) nTop = L.groups.length; if (nTop === 0) nTop = 1;
     return { title: 'Live TV', top: [matchBox(L.items, L.all)],
-             rows: [{ title: 'Zuletzt gesehen', items: recentChannels(L.all, 12) }, { title: 'Deine Sender', items: topChannels(L.all, 14) },
+             rows: [{ id: 'row-recent', title: 'Zuletzt gesehen', items: recentChannels(L.all, 12) }, { title: 'Deine Sender', items: topChannels(L.all, 14) },
                     ...L.groups.slice(0, nTop),
-                    { title: 'Verpasst? Zurückschauen', items: arch.slice(0, ROW_MAX), cardOpts: it => ({ onClick: () => showArchive(it) }) },
+                    // alle Sender mit Archiv; mehr als in die Reihe passen über „Alle …“ (dort öffnet OK ebenfalls das Archiv)
+                    { title: 'Verpasst? Zurückschauen', items: arch, cardOpts: it => ({ onClick: () => showArchive(it) }) },
                     ...L.groups.slice(nTop)] };
   },
   async movie() {
@@ -1746,7 +1776,7 @@ const VIEWS = {
              empty: 'Noch nichts gespeichert. In den Details eines Films oder einer Serie auf „+“ tippen.' };
   },
   async grid(a) {
-    return { title: (a && a.title) || '', sections: [{ items: (a && a.items) || [] }] };
+    return { title: (a && a.title) || '', sections: [{ items: (a && a.items) || [], cardOpts: a && a.cardOpts }] };
   },
   async search(q) {
     if (!q) {   // Suchfeld geöffnet, noch nichts getippt: zuletzt Gesuchtes
@@ -1754,12 +1784,9 @@ const VIEWS = {
       recentSearches().forEach(t => box.append(button('chip', t, () => { $('#q').value = t; go('search', t, 'replace'); })));
       return { title: 'Zuletzt gesucht', top: [box], empty: 'Titel oder Sender eintippen.' };
     }
-    const [m, s, l] = (await settle(['movie', 'series', 'live'].map(k => grouped(k).then(g => g.items))))
-      .map(r => r.status === 'fulfilled' ? r.value : []);
-    const n = fold(q);
-    const hit = items => items.filter(it => fold(it.name).includes(n) || fold(it.raw).includes(n)).slice(0, 60);
-    return { title: `Ergebnisse für „${q}“`, empty: 'Keine Treffer.',
-             sections: [{ title: 'Filme', items: hit(m) }, { title: 'Serien', items: hit(s) }, { title: 'Live TV', items: hit(l) }] };
+    const [m, s, l] = (await settle(['movie', 'series', 'live'].map(k => grouped(k))))
+      .map(r => r.status === 'fulfilled' ? r.value : { items: [], groups: [] });
+    return searchResults(q, [['movie', 'Filme', m], ['series', 'Serien', s], ['live', 'Live TV', l]]);
   },
 };
 
@@ -1780,11 +1807,14 @@ const epCode = e => { const m = /S(\d+)\s*F(\d*)/.exec(e.sub || ''); return m ? 
 const epLabel = e => String(e.sub || '').replace(/^Nächste Folge: /, '');
 function resumeLabel(e) {
   if (e.kind !== 'ep') return e.d > 60 && e.t ? leftMin(e) : '';
-  if (e.upNext) return epCode(e) + '\nAls Nächstes';
+  if (e.upNext) return epCode(e) + (e.fresh ? '\nNeue Folge' : '\nAls Nächstes');
   return epCode(e) + (e.d > 60 && e.t ? '\n' + leftMin(e) : '');
 }
 function resumeRow() {
-  const all = Object.values(resumes()).filter(e => e.kind !== 'movie' || e.t >= MOVIE_MIN).sort((a, b) => b.ts - a.ts);
+  // Folgen, die älter sind als die zuletzt zu Ende geschaute Folge der Serie, sind überholt (Details und „Abspielen“ übergehen sie auch)
+  const sl = store.get('seriesLast', {}) || {};
+  const stale = e => e.kind === 'ep' && !e.upNext && sl[e.seriesId] && sl[e.seriesId].ts > e.ts;
+  const all = Object.values(resumes()).filter(e => (e.kind !== 'movie' || e.t >= MOVIE_MIN) && !stale(e)).sort((a, b) => b.ts - a.ts);
   const series = {}, list = [];
   all.forEach(e => {                                   // je Serie nur die zuletzt geschaute Folge
     if (e.kind === 'ep') { if (series[e.seriesId]) return; series[e.seriesId] = 1; }
@@ -1945,7 +1975,7 @@ function buildRow(d) {
   if (d.id) r.id = d.id;
   const h = el('h2', null, d.title);
   const more = d.items.length > ROW_MAX;
-  const showAll = () => go('grid', { title: d.title, items: d.items });
+  const showAll = () => go('grid', { title: d.title, items: d.items, cardOpts: d.cardOpts });
   if (d.action) h.append(button(null, d.action.label, d.action.onClick));
   if (more) h.append(button('hdr-all', 'Alle anzeigen ›', showAll));
   const s = el('div', 'slider');
@@ -1997,14 +2027,14 @@ function lazyRows(container, defs) {
   if (sentinel.isConnected) { io.observe(sentinel); lazyChecks.add(near); }
 }
 
-function lazyGrid(container, items) {
+function lazyGrid(container, items, cardOpts) {
   const g = el('div', 'grid' + (items[0] && items[0].kind === 'live' ? ' chan' : ''));
   const sentinel = el('div');
   container.append(g, sentinel);
   let i = 0;
   const io = new IntersectionObserver(es => { if (es[0].isIntersecting) check(); }, { rootMargin: LITE ? '400px' : '900px' });
   const add = () => {
-    for (const end = Math.min(i + (LITE ? 40 : 120), items.length); i < end; i++) g.append(card(items[i], undefined, items));
+    for (const end = Math.min(i + (LITE ? 40 : 120), items.length); i < end; i++) g.append(card(items[i], cardOpts && cardOpts(items[i]), items));
     if (i >= items.length) { io.disconnect(); sentinel.remove(); lazyChecks.delete(near); }
   };
   let scheduled = false;
@@ -2089,7 +2119,7 @@ function spotBadges(it, rank) {
   const b = [];
   const base = it.kind === 'resume' ? it.e : it;
   if (rank) b.push(['hot', `Platz ${rank} heute`]);
-  if (it.kind === 'resume') b.push(['hot', it.e.upNext ? 'Als Nächstes' : 'Weiterschauen' + (it.e.d > 60 && it.e.t ? ' · ' + leftMin(it.e) : '')]);
+  if (it.kind === 'resume') b.push(['hot', it.e.upNext ? (it.e.fresh ? 'Neue Folge' : 'Als Nächstes') : 'Weiterschauen' + (it.e.d > 60 && it.e.t ? ' · ' + leftMin(it.e) : '')]);
   else if (it.added && Date.now() / 1000 - it.added < NEW_SECS) b.push(['', 'Neu']);
   if (it.kind === 'live') {
     const q = qualityOf(it).label; if (q) b.push(['', q]);
@@ -2134,7 +2164,8 @@ function spotShow(it, rank) {
     const ep = arr((d.episodes || {})[base.season]).filter(x => String(x.id) === String(base.id))[0];
     plot.textContent = (ep && ep.info && ep.info.plot) || '';
   }).catch(() => {});
-  if (it.kind === 'live') spotImage(it.img ? imgSrc(it.img) : '', 'logo');
+  spotLive(it, sp, plot);   // Sender: laufende Sendung und was danach kommt
+  if (it.kind === 'live') spotImage(liveLogoUrl(it), 'logo');
   else spotImage(imgSrc(it.backdrop || base.img || it.img), it.backdrop ? '' : 'contain');
   // Filme: Hintergrundbild, Beschreibung und Laufzeit kommen aus den Film-Details (gemerkt)
   if (it.kind === 'movie' || (it.kind === 'resume' && base.kind === 'movie')) {
@@ -2253,7 +2284,25 @@ async function showDetails(it) {
   const fav = button('btn round', isFav(it) ? '−' : '+', () => { fav.textContent = toggleFav(it) ? '−' : '+'; });
   fav.title = 'Meine Liste'; fav.setAttribute('aria-label', 'Meine Liste');
   const play = button('btn play', '▶  Abspielen', () => playItem(it));
-  acts.append(play, fav);
+  // angefangen: „Von vorn“ neben „Weiterschauen“ (wie bei Netflix)
+  let restartFn = null;
+  const restart = button('btn more restart', '↺  Von vorn', () => { if (restartFn) restartFn(); });
+  restart.hidden = true;
+  acts.append(play, restart, fav);
+  // Fortschritt unter den Knöpfen: Balken, Folge, Restzeit
+  const showHint = (r, text) => {
+    const old = hc.querySelector('.resume-hint'); if (old) old.remove();
+    if (!text) return;
+    const hint = el('div', 'resume-hint');
+    if (r && r.d > 1) { const b = el('span', 'bar'), i = el('i'); i.style.width = Math.min(100, r.t / r.d * 100) + '%'; b.append(i); hint.append(b); }
+    hint.append(text);
+    hc.append(hint);
+  };
+  const setRestart = fn => {
+    restartFn = fn;
+    if (!fn && document.activeElement === restart) play.focus({ preventScroll: true });
+    restart.hidden = !fn;
+  };
   // Bewerten: 👎 / 👍 / ❤ (noch einmal drücken hebt die Bewertung auf)
   const rbs = [[-1, '👎', 'Nicht meins'], [1, '👍', 'Gefällt mir'], [2, '❤', 'Super']].map(([v, t, l]) => {
     const b = button('btn round rate', t, () => { const now = rateItem(it, v); rbs.forEach(x => x.classList.toggle('on', +x.dataset.v === now)); toast(now ? 'Bewertet: ' + l + '.' : 'Bewertung entfernt.'); });
@@ -2292,6 +2341,16 @@ async function showDetails(it) {
   }));
   try {
     if (it.kind === 'movie') {
+      // angefangener Film: „Fortsetzen“ mit Restzeit; nach dem Schauen (Player zu) neu zeichnen
+      const paintMovie = () => {
+        if (!m.isConnected) { if (detailsRefresh === paintMovie) detailsRefresh = null; return; }
+        const r = resumeOf('m' + it.id), going = !!(r && r.t > 10 && r.d > 1);
+        play.textContent = going ? '▶  Fortsetzen' : '▶  Abspielen';
+        setRestart(going ? () => playMovie(it, true) : null);
+        showHint(going ? r : null, going ? (r.d > 60 ? leftMin(r) : 'Angefangen') : '');
+      };
+      paintMovie();
+      detailsRefresh = paintMovie;
       const d = await getVodInfo(it.id), i = d.info || {};
       if (d.movie_data && d.movie_data.container_extension) it.ext = d.movie_data.container_extension;
       if (i.genre) it.genre = i.genre;
@@ -2305,27 +2364,29 @@ async function showDetails(it) {
       const d = await getSeriesInfo(it.id), i = d.info || {};
       setBg(top, first(i.backdrop_path));
       plot.textContent = i.plot || it.plot || '';
-      const seasons = Object.keys(d.episodes || {}).sort((a, b) => a - b);
+      const seasons = seasonKeys(d);
       fillMeta(meta, { ...it, year: year(i.releaseDate) || it.year, rating: i.rating || it.rating, genre: i.genre, seasons: seasons.length });
       sideInfo([['Besetzung', i.cast], ['Regie', i.director], ['Genres', i.genre]]);
       addTrailer(acts, it, year(i.releaseDate) || it.year);
       // Folgenliste und Abspielen-Knopf zeigen den Stand; nach dem Schauen (Player zu) neu zeichnen
-      const paint = () => {
+      // keep: nach dem Markieren dieselbe Staffel zeigen und die Auswahl an derselben Stelle lassen
+      const paint = keep => {
         if (!eps.isConnected) { if (detailsRefresh === paint) detailsRefresh = null; return; }
         const hadFocus = eps.contains(document.activeElement);
-        renderEpisodes(eps, it, d, seasons);
-        if (hadFocus) { const f = eps.querySelector('.ep.cur') || eps.querySelector('.ep'); if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'center' }); } }
-        const old = hc.querySelector('.resume-hint'); if (old) old.remove();
-        const c = seriesState(it, d).cur;
-        play.textContent = '▶  Abspielen';
-        if (!c) return;
-        const code = `S${c.x.s} F${c.x.ep.episode_num || c.i + 1}`;
+        renderEpisodes(eps, it, d, seasons, keep, paint);
+        const kf = keep && keep.focus && eps.querySelector(keep.focus);
+        if (kf) kf.focus({ preventScroll: true });
+        else if (hadFocus) { const f = eps.querySelector('.ep.cur') || eps.querySelector('.ep'); if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'center' }); } }
+        const st = seriesState(it, d), c = st.cur;
+        // alles gesehen: „Abspielen“ beginnt wieder mit der ersten Folge
+        play.textContent = !c && st.done && st.pos >= st.all.length ? '▶  Erneut ansehen' : '▶  Abspielen';
+        setRestart(c && c.r ? () => playEpisode(it, c.x.ep, c.x.s, true) : null);
+        if (!c) return showHint(null, '');
+        const code = `S${c.x.s} F${epNum(c.x.ep)}`;
         play.textContent = (c.r ? '▶  Weiterschauen: ' : '▶  Abspielen: ') + code;
-        const hint = el('div', 'resume-hint');
-        if (c.r) { const b = el('span', 'bar'), i = el('i'); i.style.width = Math.min(100, c.r.t / c.r.d * 100) + '%'; b.append(i); hint.append(b); }
-        const t = epTitle(c.x.ep.title, c.x.ep.episode_num || c.i + 1);
-        hint.append(code + (/^Folge \d+$/.test(t) ? '' : ' · ' + t) + (c.r ? ' · ' + leftMin(c.r) : ' · nächste Folge'));
-        hc.append(hint);
+        const t = epTitle(c.x.ep.title, epNum(c.x.ep));
+        showHint(c.r, code + (/^Folge \d+$/.test(t) ? '' : ' · ' + t) +
+          (c.r ? ' · ' + (c.r.d > 60 ? leftMin(c.r) : 'angefangen') : c.fresh ? ' · neue Folge' : ' · nächste Folge'));
       };
       paint();
       detailsRefresh = paint;
@@ -2336,42 +2397,68 @@ async function showDetails(it) {
   }
 }
 
-function renderEpisodes(box, series, d, seasons) {
+// keep: { season, focus } nach dem Markieren; repaint: Details neu zeichnen
+function renderEpisodes(box, series, d, seasons, keep, repaint) {
   setKids(box);
   if (!seasons.length) { box.append(el('p', 'empty', 'Keine Folgen gefunden.')); return; }
-  const head = el('div', 'ephead'), sel = el('select'), list = el('div');
+  const head = el('div', 'ephead'), sel = el('select'), list = el('div'), tools = el('div', 'eptools');
   head.append(el('h3', null, 'Folgen'));
   sel.setAttribute('aria-label', 'Staffel');
-  seasons.forEach(s => sel.append(new Option('Staffel ' + s, s)));
-  if (seasons.length > 1) head.append(sel);
+  seasons.forEach(s => sel.append(new Option(+s === 0 ? 'Specials' : 'Staffel ' + s, s)));
+  // ganze Staffel als gesehen / nicht gesehen markieren
+  const sbtn = button('btn more seasonmark', '', () => {
+    const l = seasonEps(d, sel.value), on = !l.every(ep => st.seen[ep.id]);
+    markWatched(series, d, l, on);
+    toast(on ? 'Staffel als gesehen markiert.' : 'Staffel als nicht gesehen markiert.');
+    if (repaint) repaint({ season: sel.value, focus: '.seasonmark' });
+  });
+  if (seasons.length > 1) tools.append(sel);
+  tools.append(sbtn);
+  head.append(tools);
   const st = seriesState(series, d), res = st.res, curEp = st.cur && st.cur.x.ep;
   // Staffel vollständig gesehen: Haken in der Auswahl
-  [].forEach.call(sel.options, o => { const l = arr(d.episodes[o.value]); if (l.length && l.every(ep => st.seen[ep.id])) o.text += ' ✓'; });
+  [].forEach.call(sel.options, o => { const l = seasonEps(d, o.value); if (l.length && l.every(ep => st.seen[ep.id])) o.text += ' ✓'; });
   const show = s => {
     setKids(list);
-    d.episodes[s].forEach((ep, idx) => {
+    const l = seasonEps(d, s), full = l.every(ep => st.seen[ep.id]);
+    sbtn.textContent = full ? '✓ Staffel gesehen' : 'Staffel als gesehen markieren';
+    sbtn.classList.toggle('on', full);
+    sbtn.setAttribute('aria-label', full ? 'Staffel als nicht gesehen markieren' : 'Staffel als gesehen markieren');
+    l.forEach(ep => {
       const row = navify(el('div', 'ep'));
-      const r = res['e' + ep.id], going = r && !r.upNext && r.t > 0 && r.d > 1, seen = !going && !!st.seen[ep.id], isCur = ep === curEp;
+      row.dataset.ep = ep.id;
+      const r = res['e' + ep.id], going = r && !r.upNext && r.t > 0, seen = !going && !!st.seen[ep.id], isCur = ep === curEp;
       if (seen) row.classList.add('seen');
       if (isCur) row.classList.add('cur');
       const thumb = el('div', 'thumb');
       const inf = ep.info || {};
       const src = inf.movie_image || series.img;
       if (src) { const im = new Image(); im.loading = 'lazy'; im.alt = ''; im.referrerPolicy = 'no-referrer'; im.src = imgSrc(src); im.onerror = () => im.remove(); thumb.append(im); }
-      if (going || seen) { const b = el('div', 'bar'), i = el('i'); i.style.width = (seen ? 100 : Math.min(100, r.t / r.d * 100)) + '%'; b.append(i); thumb.append(b); }
+      if (seen || (going && r.d > 1)) { const b = el('div', 'bar'), i = el('i'); i.style.width = (seen ? 100 : Math.min(100, r.t / r.d * 100)) + '%'; b.append(i); thumb.append(b); }
       if (seen) thumb.append(el('div', 'seen', '✓'));
       const t = el('div', 't'), b = el('b');
-      const dur = going ? el('span', 'st', 'Angefangen · ' + leftMin(r)) : seen ? el('span', 'st ok', '✓ Gesehen') : el('span', null, inf.duration || '');
-      b.append(el('span', null, epTitle(ep.title, ep.episode_num || idx + 1)), dur);
-      if (isCur) t.append(el('div', 'tag', going ? 'Hier weiterschauen' : 'Als Nächstes'));
+      const dur = going ? el('span', 'st', 'Angefangen' + (r.d > 60 ? ' · ' + leftMin(r) : '')) : seen ? el('span', 'st ok', '✓ Gesehen') : el('span', null, inf.duration || '');
+      b.append(el('span', null, epTitle(ep.title, epNum(ep))), dur);
+      if (isCur) t.append(el('div', 'tag', going ? 'Hier weiterschauen' : r && r.fresh ? 'Neue Folge' : 'Als Nächstes'));
       t.append(b, el('p', null, inf.plot || ''));
-      row.append(el('span', 'n', String(ep.episode_num || idx + 1)), thumb, t);
+      // Haken rechts: Folge als gesehen / nicht gesehen markieren (Fernbedienung: nach rechts, OK)
+      const has = !!st.seen[ep.id];
+      const mk = button('wmark' + (has ? ' on' : ''), '✓', ev => {
+        ev.stopPropagation();
+        markWatched(series, d, [ep], !has);
+        toast(has ? 'Als nicht gesehen markiert.' : 'Als gesehen markiert.');
+        if (repaint) repaint({ season: s, focus: '.ep[data-ep="' + String(ep.id).replace(/["\\]/g, '') + '"] .wmark' });
+      });
+      mk.setAttribute('aria-label', has ? 'Als nicht gesehen markieren' : 'Als gesehen markieren');
+      mk.title = has ? 'Gesehen (OK: zurücknehmen)' : 'Als gesehen markieren';
+      row.append(el('span', 'n', String(epNum(ep))), thumb, t, mk);
       row.onclick = () => playEpisode(series, ep, s);
       list.append(row);
     });
   };
-  // Staffel der Folge, mit der es weitergeht
-  sel.value = st.cur && seasons.includes(String(st.cur.x.s)) ? String(st.cur.x.s) : seasons[0];
+  // Staffel der Folge, mit der es weitergeht (nach dem Markieren: dieselbe Staffel wie vorher)
+  sel.value = keep && keep.season && seasons.includes(String(keep.season)) ? String(keep.season)
+    : st.cur && seasons.includes(String(st.cur.x.s)) ? String(st.cur.x.s) : seasons[0];
   sel.onchange = () => show(sel.value);
   show(sel.value);
   box.append(head, list);
@@ -2407,15 +2494,19 @@ async function showArchive(it) {
     const progs = arr(d.epg_listings)
       .filter(x => +x.stop_timestamp < now && +x.start_timestamp > oldest && (x.has_archive === undefined || +x.has_archive === 1))
       .sort((a, b) => b.start_timestamp - a.start_timestamp);
+    // laufende Sendung: von Anfang an schauen (Neustart wie bei Magenta TV)
+    const running = arr(d.epg_listings).filter(x => +x.start_timestamp <= now && +x.stop_timestamp > now && +x.start_timestamp > oldest)[0];
     setKids(list);
-    if (!progs.length) { list.append(el('p', 'empty', 'Für diesen Sender sind keine verpassten Sendungen verfügbar.')); return; }
+    if (!progs.length && !running) { list.append(el('p', 'empty', 'Für diesen Sender sind keine verpassten Sendungen verfügbar.')); return; }
     let day = '';
-    progs.slice(0, 300).forEach(x => {
-      const dk = new Date(x.start_timestamp * 1000).toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' });
+    (running ? [running] : []).concat(progs.slice(0, 300)).forEach(x => {
+      const dk = x === running ? 'Läuft gerade'
+        : new Date(x.start_timestamp * 1000).toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' });
       if (dk !== day) { day = dk; list.append(el('h3', 'archday', dk)); }
       const row = navify(el('div', 'ep'));
       const t = el('div', 't'), b = el('b');
       b.append(el('span', null, b64(x.title) || 'Sendung'), el('span', null, `${fmtTime(x.start_timestamp)}–${fmtTime(x.stop_timestamp)}`));
+      if (x === running) t.append(el('span', 'tag', '↺ Von Anfang an'));
       t.append(b);
       const desc = b64(x.description || '');
       if (desc) t.append(el('p', null, desc));
@@ -2442,6 +2533,174 @@ function playCatchup(it, x) {
   const title = `${it.name} · ${b64(x.title) || 'Sendung'}`;
   openPlayer(title, '');
   startStream({ url: px(url), rawUrl: url, direct: abs(px(url)) }, false, title);
+}
+
+/* ---------- Suche: Index, Rangfolge, Tippfehler ----------
+   Je Liste einmal ein Suchschlüssel pro Eintrag (statt bei jedem Tastendruck 28.000 Namen neu umzuwandeln).
+   Rangfolge: genauer Titel, Titel beginnt mit, alle Wörter am Wortanfang, irgendwo im Titel, Genre.
+   Bei (fast) keinem Treffer: ein Tippfehler je Wort erlaubt ("kizilcjk" findet "Kızılcık"). */
+// Suchschlüssel: klein, ohne Akzente, türkisches ı -> i, ß -> ss, Apostroph weg, sonstige Zeichen -> Leerzeichen
+// ("Kızılcık Şerbeti" mit "kizilcik", "Grey's Anatomy" mit "greys", "Spider-Man" mit "spider man")
+function skey(s) {
+  s = String(s || '');
+  s = /[^\x00-\x7f]/.test(s) ? fold(s).replace(/ı/g, 'i').replace(/ß/g, 'ss') : s.toLowerCase();   // reine ASCII-Namen: schneller Weg
+  return s.replace(/['’‘`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+// Umlaute zusätzlich als ae/oe/ue ("Maedchen" findet "Mädchen")
+const UML = { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue' };
+const umlKey = s => /[äöüÄÖÜ]/.test(s) ? skey(String(s).toLowerCase().replace(/[äöü]/g, c => UML[c])) : '';
+// Qualitätswörter zählen für "genauer Titel" nicht ("RTL HD" ist ein genauer Treffer für "rtl")
+const SEARCH_QW = /(^| )(4k|uhd|2160p|fhd|1080p|hd|720p|sd|hevc|h265|x265|hdr|multi|raw|vip|backup|yedek|50fps|60fps)(?= |$)/g;
+const SEARCH_MAX = 60;
+const searchMemo = {};
+// max: höchstens so viele Einträge auf einmal (Vorbereiten in Stücken, damit die Tastatur flüssig bleibt)
+function searchIndex(k, items, max) {
+  let m = searchMemo[k];
+  if (!m || m.src !== items) m = searchMemo[k] = { src: items, idx: new Array(items.length), n: 0, vocab: null };
+  const idx = m.idx, end = max ? Math.min(items.length, m.n + max) : items.length;
+  for (let i = m.n; i < end; i++) {
+    const it = items[i], key = skey(it.name);
+    const e = { it, i, k: ' ' + key + ' ', s: key.replace(/ /g, ''), b: key.replace(SEARCH_QW, ' ').replace(/ +/g, ' ').trim(), y: String(it.year || '') };
+    const u = umlKey(it.name); if (u) e.u = ' ' + u + ' ';
+    if (k === 'series' && it.genre) e.g = ' ' + skey(it.genre) + ' ';
+    idx[i] = e;
+  }
+  m.n = end;
+  return m.n >= items.length ? idx : null;
+}
+// alle Suchwörter am Wortanfang (eine Jahreszahl darf auch das Erscheinungsjahr sein)
+function allToks(k, toks, yr) {
+  for (let j = 0; j < toks.length; j++) if (k.indexOf(' ' + toks[j]) < 0 && toks[j] !== yr) return false;
+  return true;
+}
+function searchScore(e, q) {
+  if (e.b === q.key) return 0;
+  if (e.k.indexOf(' ' + q.key) === 0 || (e.u && e.u.indexOf(' ' + q.key) === 0)) return 1;
+  if (allToks(e.k, q.toks, e.y) || (e.u && allToks(e.u, q.toks, e.y))) return 2;
+  if (q.sq.length >= 3 && e.s.indexOf(q.sq) >= 0) return 3;
+  if (e.g && allToks(e.g, q.toks)) return 5;
+  return -1;
+}
+// Rangfolge ohne großes Sortieren: Fächer je Stufe und Sprache, darin die Reihenfolge des Anbieters.
+// Dieselbe Fassung in mehreren Auflösungen (Film, Film 4K) erscheint nur einmal (abgespielt wird ohnehin die beste).
+const hitBucket = (k, sc, it) => sc * 1000 + (k === 'live' ? 0 : (it.lang ? Math.min(langRank(it.lang), 900) : 950));
+function rankHits(k, buckets) {
+  const keys = Object.keys(buckets).map(Number).sort((a, b) => a - b);
+  const out = [], seen = new Map(), q = it => quality(it.raw || it.name).rank;
+  for (let x = 0; x < keys.length && out.length < SEARCH_MAX; x++) {
+    const list = buckets[keys[x]];
+    for (let j = 0; j < list.length && out.length < SEARCH_MAX; j++) {
+      const it = list[j].it;
+      if (k !== 'live') {
+        const wk = workKey(it) + '|' + (it.lang || ''), at = seen.get(wk);
+        if (at !== undefined) { if (q(it) > q(out[at])) out[at] = it; continue; }
+        seen.set(wk, out.length);
+      }
+      out.push(it);
+    }
+  }
+  return { items: out, best: keys.length ? Math.floor(keys[0] / 1000) : 99 };
+}
+function searchKind(k, items, q) {
+  const idx = searchIndex(k, items), buckets = {};
+  for (let j = 0; j < idx.length; j++) {
+    const e = idx[j], sc = searchScore(e, q);
+    if (sc >= 0) { const b = hitBucket(k, sc, e.it); (buckets[b] || (buckets[b] = [])).push(e); }
+  }
+  return rankHits(k, buckets);
+}
+// Damerau-Levenshtein-Abstand höchstens 1 (ein Zeichen falsch, zu viel, zu wenig oder vertauscht)
+function within1(a, b) {
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (i === la && i === lb) return true;
+  if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+// Suchwort passt zu einem Wort des Titels: Wortanfang genau, oder (ab 4 Buchstaben, ohne Ziffern) mit einem Tippfehler
+const fuzzyWord = (t, w) => w.indexOf(t) === 0 || (t.length >= 4 && !/\d/.test(t) && (t[0] === w[0] || t.length >= 5) && w.length >= t.length - 1 &&
+  (within1(t, w.slice(0, t.length)) || within1(t, w.slice(0, t.length + 1)) || within1(t, w.slice(0, t.length - 1))));
+// Wörterbuch für die Tippfehler-Suche: Wort -> Einträge (einmal je Liste, beim Vorbereiten in Stücken)
+function searchVocab(k, items, max) {
+  const idx = searchIndex(k, items), m = searchMemo[k];
+  if (!m.vocab) { m.vocab = new Map(); m.vn = 0; }
+  const v = m.vocab, end = max ? Math.min(idx.length, m.vn + max) : idx.length;
+  for (let n = m.vn; n < end; n++) {
+    const ws = (idx[n].u ? idx[n].k + idx[n].u : idx[n].k).split(' ');
+    for (let j = 0; j < ws.length; j++) {
+      const w = ws[j]; if (w.length < 2) continue;
+      let a = v.get(w); if (!a) v.set(w, a = []);
+      if (a[a.length - 1] !== n) a.push(n);
+    }
+  }
+  m.vn = end;
+  return m.vn >= idx.length;
+}
+function fuzzyKind(k, items, q) {
+  searchVocab(k, items);
+  const idx = searchMemo[k].idx, m = searchMemo[k];
+  let cand = null;
+  for (let j = 0; j < q.toks.length; j++) {
+    const t = q.toks[j], set = new Set();
+    m.vocab.forEach((list, w) => { if (fuzzyWord(t, w)) for (let x = 0; x < list.length; x++) if (!cand || cand.has(list[x])) set.add(list[x]); });
+    cand = set;
+    if (!cand.size) break;
+  }
+  const ns = [], buckets = {};
+  if (cand) cand.forEach(n => ns.push(n));
+  ns.sort((a, b) => a - b).forEach(n => { const b = hitBucket(k, 4, idx[n].it); (buckets[b] || (buckets[b] = [])).push(idx[n]); });
+  return rankHits(k, buckets);
+}
+// Kategorien, deren Name passt ("Netflix", "Marvel", "Spor"): als Knöpfe über den Treffern
+function searchCats(q, kinds) {
+  const out = [];
+  kinds.forEach(([k, label, g]) => (g.groups || []).forEach(c => {
+    if (!c.items || !c.items.length || c.title === 'Weitere') return;
+    if (c._sk === undefined) c._sk = ' ' + skey(c.title) + ' ';
+    if (allToks(c._sk, q.toks)) out.push({ k, label, c });
+  }));
+  return out.slice(0, 8);
+}
+function searchResults(q, kinds) {
+  const key = skey(q), qq = { key, toks: key.split(' ').filter(Boolean), sq: key.replace(/ /g, '') };
+  const title = `Ergebnisse für „${q}“`;
+  if (!qq.sq) return { title, empty: 'Keine Treffer.' };
+  let secs = kinds.map(([k, label, g], o) => Object.assign({ k, title: label, o, g }, searchKind(k, g.items || [], qq)));
+  let fuzzy = false;
+  const exact = secs.reduce((n, s) => n + s.items.length, 0);
+  if (qq.sq.length >= 4 && exact < 3) {
+    secs.forEach(s => {
+      const f = fuzzyKind(s.k, s.g.items || [], qq), have = new Set(s.items);
+      f.items.forEach(it => { if (!have.has(it) && s.items.length < SEARCH_MAX) { s.items.push(it); fuzzy = true; } });
+      if (s.best === 99 && s.items.length) s.best = 4;
+    });
+  }
+  // Bereich mit dem besten Treffer zuerst ("trt 1" -> Live TV oben, "dark" -> die Serie oben)
+  secs = secs.filter(s => s.items.length).sort((a, b) => a.best - b.best || a.o - b.o);
+  const top = [];
+  const cats = searchCats(qq, kinds);
+  if (fuzzy && !exact) top.push(el('p', 'search-hint', 'Keine genauen Treffer – ähnliche Titel:'));
+  if (cats.length) {
+    const box = el('div', 'recent search-cats');
+    cats.forEach(x => box.append(button('chip', `${x.c.title} · ${x.label}`, () => { saveSearch(q); go('grid', { title: x.c.title, items: x.c.items }); })));
+    top.push(box);
+  }
+  return { title, top, empty: cats.length ? 'Keine Titel gefunden – passende Kategorien siehe oben.' : 'Keine Treffer.', sections: secs.map(s => ({ title: s.title, items: s.items })) };
+}
+// Suche vorbereiten, sobald das Suchfeld aufgeht (der erste Buchstabe reagiert dann sofort)
+function warmSearch() {
+  const ks = ['live', 'series', 'movie'].filter(k => ITEMS[k]);
+  const step = () => {
+    const k = ks[0]; if (!k) return;
+    grouped(k).then(g => {
+      const n = LITE ? 2500 : 6000;
+      if (searchIndex(k, g.items, n) && searchVocab(k, g.items, n)) ks.shift();
+      setTimeout(step, 30);
+    }).catch(() => { ks.shift(); setTimeout(step, 30); });
+  };
+  setTimeout(step, 200);
 }
 
 // Suchverlauf: gemerkt, sobald aus den Ergebnissen etwas geöffnet wird
@@ -2481,6 +2740,7 @@ function closePlayer() {
   $('#player').hidden = true;
   document.body.style.overflow = document.querySelector('.modal-wrap') ? 'hidden' : '';
   refreshResumeRow();
+  refreshRecentRow();
   if (detailsRefresh) detailsRefresh();
 }
 
@@ -2703,23 +2963,131 @@ function switchChannel(step) {
   playLive(np.list[idx], np.list);
 }
 
+/* ---------- Programm (EPG): was läuft jetzt, was kommt danach ----------
+   Kurzes Programm je Sender, gemerkt bis die letzte bekannte Sendung endet (höchstens 30 Min., ohne Programm 10 Min.).
+   Genutzt im Info-Bereich (Fernseher) und im Player. */
+const epgMemo = new Map();
+function epgCached(it) {
+  const m = epgMemo.get(String(it.id)), now = Date.now();
+  if (!m || m.p) return null;
+  const n = m.list.length;
+  if (now - m.ts > (n ? 30 : 10) * 60e3 || (n && m.list[n - 1].stop * 1000 <= now)) return null;
+  return m.list;
+}
+function getEpg(it) {
+  const k = String(it.id), m = epgMemo.get(k), c = epgCached(it);
+  if (c) return Promise.resolve(c);
+  if (m && m.p) return m.p;
+  const done = list => {
+    epgMemo.delete(k); epgMemo.set(k, { ts: Date.now(), list });
+    if (epgMemo.size > 300) epgMemo.delete(epgMemo.keys().next().value);   // älteste zuerst vergessen
+    return list;
+  };
+  const p = api('get_short_epg', `&stream_id=${enc(it.id)}&limit=4`).then(d => done(
+    arr(d && d.epg_listings).map(x => ({ title: b64(x.title) || '', desc: b64(x.description || ''), start: +x.start_timestamp || 0, stop: +x.stop_timestamp || 0 }))
+      .filter(x => x.stop > x.start).sort((a, b) => a.start - b.start)))
+    .catch(() => done([]));   // Anbieter ohne Programm: nicht bei jeder Auswahl neu fragen
+  epgMemo.set(k, { ts: Date.now(), list: [], p });
+  return p;
+}
+// laufende und nächste Sendung zum Zeitpunkt t (Sekunden)
+function nowNext(list, t) {
+  t = t || Date.now() / 1000;
+  const cur = list.find(x => x.start <= t && x.stop > t) || null;
+  const next = list.find(x => x !== cur && x.start >= (cur ? cur.stop - 60 : t)) || null;
+  return { cur, next };
+}
+// Logo im Info-Bereich wie auf der Kachel: offizielles Logo (falls schon gefunden), sonst das des Anbieters
+function liveLogoUrl(it) {
+  const m = logoMemo[(it.lang || 'de') + ':' + logoBase(it.name)];
+  return m || (it.img ? imgSrc(it.img) : '');
+}
+// Info-Bereich (Fernseher) bei einem Sender: Titel der laufenden Sendung, Fortschritt, Restzeit und was danach kommt
+let spotEpgTimer = 0;
+function spotLive(it, sp, plot) {
+  let lnow = sp.querySelector('.lnow'), lnext = sp.querySelector('.lnext');
+  if (!lnow) {
+    lnow = el('div', 'lnow'); lnext = el('div', 'lnext');
+    plot.parentNode.insertBefore(lnow, plot); plot.parentNode.insertBefore(lnext, plot);
+  }
+  clearTimeout(spotEpgTimer);
+  lnow.style.display = lnext.style.display = 'none';
+  sp.classList.toggle('lv', it.kind === 'live');
+  if (it.kind !== 'live') return;
+  const show = list => {
+    if (spotCur !== it) return;
+    const t = Date.now() / 1000, nn = nowNext(list, t), cur = nn.cur, next = nn.next;
+    if (cur) {
+      const epl = sp.querySelector('.epline');
+      if (epl) { epl.textContent = cur.title || 'Laufende Sendung'; epl.style.display = ''; }
+      const bar = el('span', 'lbar'), fill = el('i');
+      fill.style.width = Math.round(Math.min(1, Math.max(0, (t - cur.start) / (cur.stop - cur.start))) * 100) + '%';
+      bar.append(fill);
+      setKids(lnow, bar, el('span', null, `${fmtTime(cur.start)}–${fmtTime(cur.stop)} · noch ${Math.max(1, Math.round((cur.stop - t) / 60))} Min.`));
+      lnow.style.display = '';
+      if (cur.desc) plot.textContent = cur.desc;
+    }
+    if (next) {
+      setKids(lnext, el('b', null, (cur ? 'Danach ' : 'Ab ') + fmtTime(next.start)), document.createTextNode(next.title || 'Sendung'));
+      lnext.style.display = '';
+    }
+  };
+  const c = epgCached(it);
+  if (c) return show(c);
+  // erst abfragen, wenn die Auswahl kurz stehen bleibt (schnelles Durchblättern lädt nichts)
+  spotEpgTimer = setTimeout(() => { if (spotCur === it) getEpg(it).then(show); }, LITE ? 350 : 200);
+}
+// Player: Programmzeile; wechselt die Sendung, wird sie von selbst aktualisiert
+let epgTimer = 0;
 async function loadEpg(it) {
-  try {
-    const d = await api('get_short_epg', `&stream_id=${enc(it.id)}&limit=2`);
-    if (!nowPlaying || nowPlaying.it !== it) return;
-    const l = arr(d.epg_listings).slice(0, 2);
-    const sub = l.map((x, i) =>
-      `${i ? 'Danach' : 'Jetzt'}: ${b64(x.title)} (${fmtTime(x.start_timestamp)}–${fmtTime(x.stop_timestamp)})`).join('   ·   ');
+  clearTimeout(epgTimer);
+  const list = await getEpg(it);
+  const np = nowPlaying;
+  if (!np || !np.live || np.it !== it) return;
+  const nn = nowNext(list);
+  const line = (x, w) => `${w}: ${x.title || 'Sendung'} (${fmtTime(x.start)}–${fmtTime(x.stop)})`;
+  const sub = [nn.cur && line(nn.cur, 'Jetzt'), nn.next && line(nn.next, 'Danach')].filter(Boolean).join('   ·   ');
+  if (np.epgSub !== sub) {   // unverändert: nicht neu senden (der Player blendet sonst die Infos ein)
+    np.epgSub = sub;
     $('#pSub').textContent = sub;
     nativeSubtitle(sub);
-  } catch (e) {}
+  }
+  const at = nn.cur ? nn.cur.stop : nn.next ? nn.next.start : 0;
+  if (at) epgTimer = setTimeout(() => { const n = nowPlaying; if (n && n.live && n.it === it) loadEpg(it); },
+                                Math.min(6 * 3600e3, Math.max(5000, at * 1000 - Date.now() + 2000)));
+}
+// „Zuletzt gesehen“ gleich nach dem Schauen aktualisieren (Startseite, Live TV); die Auswahl bleibt auf dem Sender
+function refreshRecentRow() {
+  if ((current !== 'home' && current !== 'live') || !ITEMS.live || !$('#rows')) return;
+  const old = $('#row-recent'), items = recentChannels(ITEMS.live, 12);
+  if (!items.length) return;
+  if (old) {
+    const ids = Array.prototype.map.call(old.querySelectorAll('.slider .card[data-sid]'), c => c.dataset.sid).join();
+    if (ids === items.map(x => String(x.id)).join()) return;
+  } else if (current !== 'live') return;     // Startseite: Platz der Reihe hängt von anderen Reihen ab
+  const h = old && old.querySelector('h2');
+  const r = buildRow({ id: 'row-recent', title: h && h.firstChild ? h.firstChild.textContent : 'Zuletzt gesehen', items });
+  const a = document.activeElement, had = !!(old && old.contains(a)), y0 = a && a.getBoundingClientRect ? a.getBoundingClientRect().top : 0;
+  if (old) old.replaceWith(r);
+  else {
+    const first = Array.prototype.find.call($('#rows').children, x => x.classList.contains('row'));
+    if (!first) return;
+    first.parentNode.insertBefore(r, first);
+    // neue Reihe oberhalb der Auswahl: Seite mitschieben, damit nichts springt
+    if (a && a !== document.body && a.isConnected) { const dy = a.getBoundingClientRect().top - y0; if (dy) window.scrollBy(0, dy); }
+  }
+  if (had) {
+    const sl = r.querySelector('.slider');
+    const c = r.querySelector('.card[data-sid="' + String(a.dataset.sid || '').replace(/"/g, '') + '"]') || r.querySelector('.slider .card');
+    if (c) { c.focus({ preventScroll: true }); sl.scrollLeft = Math.max(0, c.offsetLeft - sl.firstElementChild.offsetLeft); }
+  }
 }
 
 const vodRaw = e => `${base()}/${e.kind === 'movie' ? 'movie' : 'series'}/${cred()}/${e.id}.${e.ext || 'mp4'}`;
 
 function playVod(e, at) {
   // vorgemerkte nächste Folge aus „Weiterschauen“: als normale Folge abspielen
-  if (e.upNext) { e = { ...e, sub: String(e.sub || '').replace(/^Nächste Folge: /, '') }; delete e.upNext; }
+  if (e.upNext) { e = { ...e, sub: String(e.sub || '').replace(/^Nächste Folge: /, '') }; delete e.upNext; delete e.fresh; }
   bumpCat(vodKind(e), e.cat, 1, e.genre);
   markSeen(e);
   // mkv, avi usw. kann kein iPhone- oder iPad-Browser abspielen: gleich VLC anbieten
@@ -2746,7 +3114,7 @@ function playVod(e, at) {
   sendIntro(e);
 }
 
-function playMovie(it) {
+function playMovie(it, fromStart) {
   // App: gibt es denselben Film in derselben Sprache in besserer Auflösung (z. B. 4K), diese Fassung spielen
   if (APP && !resumeOf('m' + it.id) && ITEMS.movie) {
     try {
@@ -2755,14 +3123,14 @@ function playMovie(it) {
     } catch (err) {}
   }
   const e = { key: 'm' + it.id, kind: 'movie', id: it.id, ext: it.ext || 'mp4', name: it.name, img: it.img, cat: it.cat, genre: it.genre };
-  playVod(e, (resumeOf(e.key) || {}).t);
+  playVod(e, fromStart ? 0 : (resumeOf(e.key) || {}).t);
 }
 
-function playEpisode(series, ep, season) {
+function playEpisode(series, ep, season, fromStart) {
   const e = { key: 'e' + ep.id, kind: 'ep', id: ep.id, ext: ep.container_extension || 'mp4', name: series.name,
-              sub: `S${season} F${ep.episode_num || ''}` + (/^Folge \d+$/.test(epTitle(ep.title, 0)) ? '' : ` · ${epTitle(ep.title, 0)}`), img: series.img,
+              sub: `S${season} F${epNum(ep)}` + (/^Folge \d+$/.test(epTitle(ep.title, 0)) ? '' : ` · ${epTitle(ep.title, 0)}`), img: series.img,
               seriesId: series.id, season, cat: series.cat, genre: series.genre };
-  playVod(e, (resumeOf(e.key) || {}).t);
+  playVod(e, fromStart ? 0 : (resumeOf(e.key) || {}).t);
 }
 
 // „Intro überspringen“: Die App lernt das Intro einer Serie, wenn man es einmal per Pfeiltaste überspringt.
@@ -2786,15 +3154,22 @@ function sendIntro(e) {
   const x = (store.get('intros', {}) || {})[e.seriesId];
   if (x && x.n >= 2 && x.e > x.s) { try { window.NativePlayer.intro(x.s, x.e); } catch (err) {} }
 }
-// gesehene Folgen je Serie: { serienId: { folgenId: Zeitpunkt } } (für Haken in der Folgenliste)
+// gesehene Folgen je Serie: { serienId: { folgenId: 1, _ts: Zeitpunkt } } (für Haken in der Folgenliste)
 const watchedAll = () => store.get('watched', {}) || {};
 function setWatched(seriesId, ids) {
   const all = watchedAll(), w = all[seriesId] || {};
   let changed = !all[seriesId];
-  ids.forEach(id => { if (!w[id]) { w[id] = Date.now(); changed = true; } });
+  ids.forEach(id => { if (!w[id]) { w[id] = 1; changed = true; } });   // 1 statt Zeitpunkt: ganze Staffeln kosten wenig Speicher
   if (!changed) return;
   w._ts = Date.now(); all[seriesId] = w;
   const ks = Object.keys(all); if (ks.length > 400) ks.sort((a, b) => (all[a]._ts || 0) - (all[b]._ts || 0)).slice(0, 60).forEach(k => delete all[k]);
+  store.set('watched', all);
+}
+function unsetWatched(seriesId, ids) {
+  const all = watchedAll(), w = all[seriesId];
+  if (!w) return;
+  ids.forEach(id => { delete w[id]; });
+  w._ts = Date.now();
   store.set('watched', all);
 }
 // Serien, die vor dieser Version geschaut wurden, haben noch keine Haken: einmalig alles vor der aktuellen Folge als gesehen werten
@@ -2805,26 +3180,85 @@ function setWatched(seriesId, ids) {
   Object.values(resumes()).forEach(e => { if (e.kind === 'ep' && e.seriesId != null) old[e.seriesId] = 1; });
   store.set('watchedLegacy', old); store.set('watchedInit', true);
 })();
+// Folgen einer Staffel: als Liste (manche Anbieter liefern ein Objekt), nach Folgennummer sortiert, ohne doppelte;
+// fehlt die Folgennummer, zählt die Position (ep._n). Je Serie gemerkt.
+const epMemo = new WeakMap();
+const epNum = ep => ep.episode_num || ep._n || '';
+function seasonEps(d, s) {
+  let m = epMemo.get(d); if (!m) { m = {}; epMemo.set(d, m); }
+  if (m[s]) return m[s];
+  const v = (d.episodes || {})[s];
+  let l = (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.keys(v).map(k => v[k]) : []).filter(ep => ep && ep.id != null);
+  const num = ep => parseInt(ep.episode_num, 10);
+  if (l.length > 1 && l.every(ep => num(ep) > 0)) l = l.map((ep, i) => [ep, i]).sort((a, b) => num(a[0]) - num(b[0]) || a[1] - b[1]).map(x => x[0]);
+  const ids = {};
+  l = l.filter(ep => ids[ep.id] ? false : (ids[ep.id] = 1));
+  l.forEach((ep, i) => { if (!ep.episode_num) ep._n = i + 1; });
+  return (m[s] = l);
+}
+// Staffeln in Abspielreihenfolge 1, 2, 3 …; „Staffel 0“ (Specials) und Unbekanntes ans Ende, leere Staffeln weg
+const isSpecial = s => !(+s > 0);
+const seasonKeys = d => Object.keys((d && d.episodes) || {}).filter(s => seasonEps(d, s).length)
+  .sort((a, b) => (isSpecial(a) ? 1 : 0) - (isSpecial(b) ? 1 : 0) || (+a - +b) || (a < b ? -1 : a > b ? 1 : 0));
+// alle Folgen der Serie in Abspielreihenfolge: [{ ep, s }]
+function seriesEps(d) {
+  let m = epMemo.get(d); if (!m) { m = {}; epMemo.set(d, m); }
+  if (m.__all) return m.__all;
+  const ids = {}, all = [];
+  seasonKeys(d).forEach(s => seasonEps(d, s).forEach(ep => { if (!ids[ep.id]) { ids[ep.id] = 1; all.push({ ep, s }); } }));
+  return (m.__all = all);
+}
+// Position der Folge nach all[i]; all.length = Serie zu Ende. Specials kommen nach der letzten Staffel nicht automatisch.
+const nextIdx = (all, i) => all[i + 1] && isSpecial(all[i + 1].s) && !isSpecial(all[i].s) ? all.length : i + 1;
 // Stand einer Serie: gesehene Folgen und die Folge, mit der es weitergeht (wie „Abspielen“ bei der Serie)
 function seriesState(series, d) {
-  const all = Object.keys(d.episodes || {}).sort((a, b) => a - b).reduce((acc, s) => acc.concat(arr(d.episodes[s]).map(ep => ({ ep, s }))), []);
+  const all = seriesEps(d);
   const idx = id => all.findIndex(x => String(x.ep.id) === String(id));
   const res = resumes(), sid = String(series.id);
   const last = Object.values(res).filter(e => String(e.seriesId) === sid).sort((a, b) => b.ts - a.ts)[0];
   const done = (store.get('seriesLast', {}) || {})[series.id];
   const legacy = store.get('watchedLegacy', {}) || {};
   if (legacy[sid]) {
-    // Umstellung: alles vor der aktuellen Stelle gilt als gesehen
-    const upto = last && (!done || last.ts > done.ts) ? idx(last.id) - 1 : done ? idx(done.id) : -1;
-    setWatched(sid, all.slice(0, upto + 1).map(x => String(x.ep.id)));
+    // Umstellung: alles vor der aktuellen Stelle gilt als gesehen (Folge nicht mehr beim Anbieter: nichts raten)
+    const li = last && (!done || last.ts > done.ts) ? idx(last.id) : -1;
+    const upto = li >= 0 ? li - 1 : done ? idx(done.id) : -1;
+    if (upto >= 0) setWatched(sid, all.slice(0, upto + 1).map(x => String(x.ep.id)));
     delete legacy[sid]; store.set('watchedLegacy', legacy);
   }
   const seen = watchedAll()[sid] || {};
   let cur = null;
-  if (last && (!done || last.ts > done.ts)) { const i = idx(last.id); if (i >= 0) cur = { i, r: last.upNext ? null : last, next: !!last.upNext }; }
-  else if (done) { const i = idx(done.id); if (i >= 0 && all[i + 1]) cur = { i: i + 1, r: null, next: true }; }
+  if (last && (!done || last.ts > done.ts)) { const i = idx(last.id); if (i >= 0) cur = { i, r: last.upNext ? null : last, next: !!last.upNext, fresh: !!last.fresh }; }
+  if (!cur && done) { const i = idx(done.id), j = i >= 0 ? nextIdx(all, i) : -1; if (all[j]) cur = { i: j, r: null, next: true }; }
   if (cur) cur.x = all[cur.i];
-  return { all, seen, cur, res };
+  // pos: Index der Folge, mit der es weitergeht (all.length = alles gesehen)
+  const di = done ? idx(done.id) : -1;
+  const pos = cur ? cur.i : di >= 0 ? nextIdx(all, di) : 0;
+  return { all, seen, cur, res, pos, done };
+}
+// Stand einer Serie setzen: als Nächstes kommt all[i] (unter „Weiterschauen“ von vorn bzw. mit ihrem Fortschritt).
+// Einträge zu früheren Folgen sind damit überholt und fliegen aus „Weiterschauen“.
+function seriesPoint(meta, all, i) {
+  const sid = String(meta.seriesId), now = Date.now();
+  const sl = store.get('seriesLast', {}) || {};
+  if (i > 0 && all[i - 1]) sl[sid] = { id: all[i - 1].ep.id, ts: now }; else delete sl[sid];
+  if (sl[sid] && !all[i]) sl[sid].end = 1;   // alles gesehen: später auf neue Folgen prüfen
+  const ks = Object.keys(sl); if (ks.length > 300) ks.sort((a, b) => sl[a].ts - sl[b].ts).slice(0, 50).forEach(k => delete sl[k]);
+  store.set('seriesLast', sl);
+  const r = resumes(), at = {};
+  all.forEach((x, k) => { at[x.ep.id] = k; });
+  Object.keys(r).forEach(k => {
+    const x = r[k];
+    if (x.kind === 'ep' && String(x.seriesId) === sid && (x.upNext || at[x.id] < i)) delete r[k];
+  });
+  const n = all[i];
+  if (n && i > 0) {   // noch nichts gesehen: nicht unter „Weiterschauen“ vormerken
+    const key = 'e' + n.ep.id, t = epTitle(n.ep.title, epNum(n.ep));
+    if (r[key] && String(r[key].seriesId) === sid) r[key].ts = now + 1;
+    else if (!r[key]) r[key] = { key, kind: 'ep', id: n.ep.id, ext: n.ep.container_extension || 'mp4', name: meta.name, img: meta.img, seriesId: meta.seriesId,
+               season: n.s, cat: meta.cat, genre: meta.genre, t: 0, d: 1, ts: now + 1, upNext: true, fresh: meta.fresh ? 1 : undefined,
+               sub: `Nächste Folge: S${n.s} F${epNum(n.ep)}` + (/^Folge \d+$/.test(t) ? '' : ' · ' + t) };
+  }
+  store.set('resume', r);
 }
 // zu Ende geschaute Folge merken: „Abspielen“ bei der Serie macht mit der nächsten weiter
 function markEpisodeDone(e) {
@@ -2840,18 +3274,55 @@ function markEpisodeDone(e) {
 // Folge zu Ende: die nächste Folge erscheint unter „Weiterschauen“ (von vorn, ohne Fortschritt)
 async function queueNextEpisode(e) {
   try {
-    const n = await findNext(e);
-    if (!n) { refreshResumeRow(); return; }
-    const r = resumes();
-    const key = 'e' + n.ep.id;
-    if (r[key]) return;
-    const t = epTitle(n.ep.title, n.ep.episode_num || '');
-    r[key] = { key, kind: 'ep', id: n.ep.id, ext: n.ep.container_extension || 'mp4', name: e.name, img: e.img, seriesId: e.seriesId,
-               season: n.s, cat: e.cat, genre: e.genre, t: 0, d: 1, ts: Date.now() + 1, upNext: true,
-               sub: `Nächste Folge: S${n.s} F${n.ep.episode_num || ''}` + (/^Folge \d+$/.test(t) ? '' : ' · ' + t) };
-    store.set('resume', r);
-    refreshResumeRow();
+    const all = seriesEps(await getSeriesInfo(e.seriesId));
+    const i = all.findIndex(x => String(x.ep.id) === String(e.id));
+    if (i >= 0) seriesPoint(e, all, nextIdx(all, i));
   } catch (err) {}
+  refreshResumeRow();
+}
+// Folgen (eine oder eine ganze Staffel) per Fernbedienung als gesehen / nicht gesehen markieren
+function markWatched(series, d, eps, on) {
+  const sid = String(series.id), st = seriesState(series, d), all = st.all;
+  const at = eps.map(ep => all.findIndex(x => x.ep === ep)).filter(k => k >= 0);
+  if (!at.length) return;
+  const lo = Math.min.apply(null, at), hi = Math.max.apply(null, at), ids = at.map(k => String(all[k].ep.id));
+  const meta = { seriesId: series.id, name: series.name, img: series.img, cat: series.cat, genre: series.genre };
+  if (on) {
+    setWatched(sid, ids);
+    const r = resumes();
+    ids.forEach(id => { const x = r['e' + id]; if (x && String(x.seriesId) === sid) delete r['e' + id]; });
+    store.set('resume', r);
+    // markiert bis über die aktuelle Stelle hinaus: es geht nach der letzten markierten Folge weiter
+    if (hi >= st.pos) seriesPoint(meta, all, nextIdx(all, hi));
+  } else {
+    unsetWatched(sid, ids);
+    // die zuletzt gesehene Folge wieder ungesehen: es geht mit der ersten davon weiter
+    if (lo < st.pos && hi >= st.pos - 1) seriesPoint(meta, all, lo);
+  }
+  refreshResumeRow();
+}
+// Neue Folgen: Serien, die man bis zur letzten Folge geschaut hat und die der Anbieter seitdem geändert hat
+// (last_modified), einmal je Start nachsehen. Gibt es eine neue Folge, steht sie unter „Weiterschauen“ als „Neue Folge“.
+let newEpsChecked = false;
+function checkNewEpisodes(items) {
+  if (newEpsChecked || !items || !items.length) return;
+  newEpsChecked = true;
+  setTimeout(async () => {
+    const sl = store.get('seriesLast', {}) || {}, by = {};
+    items.forEach(x => { by[x.id] = x; });
+    const todo = Object.keys(sl).filter(id => sl[id].end && by[id] && by[id].added * 1000 > (sl[id].chk || sl[id].ts))
+      .sort((a, b) => sl[b].ts - sl[a].ts).slice(0, 6);
+    let found = 0;
+    for (const id of todo) {
+      try {
+        const all = seriesEps(await getSeriesInfo(id)), it = by[id];
+        const i = all.findIndex(x => String(x.ep.id) === String(sl[id].id)), j = i >= 0 ? nextIdx(all, i) : -1;
+        if (all[j]) { seriesPoint({ seriesId: it.id, name: it.name, img: it.img, cat: it.cat, genre: it.genre, fresh: 1 }, all, j); found++; }
+        else { const cur = store.get('seriesLast', {}) || {}; if (cur[id]) { cur[id].chk = Date.now(); store.set('seriesLast', cur); } }
+      } catch (e) {}
+    }
+    if (found) refreshResumeRow();
+  }, 6000);
 }
 async function playSeriesStart(it) {
   const last = Object.values(resumes()).filter(e => String(e.seriesId) === String(it.id)).sort((a, b) => b.ts - a.ts)[0];
@@ -2864,19 +3335,17 @@ async function playSeriesStart(it) {
       const n = await findNext({ seriesId: it.id, id: seen.id, name: it.name, img: it.img, cat: it.cat, genre: it.genre });
       if (n) return playEpisode(n.series, n.ep, n.s);
     }
-    const d = await getSeriesInfo(it.id);
-    const s = Object.keys(d.episodes || {}).sort((a, b) => a - b)[0];
+    const d = await getSeriesInfo(it.id), s = seasonKeys(d)[0];
     if (!s) return toast('Keine Folgen gefunden.');
-    playEpisode(it, d.episodes[s][0], s);
+    playEpisode(it, seasonEps(d, s)[0], s);
   } catch (e) { toast('Folgen konnten nicht geladen werden: ' + e.message); }
 }
 
 async function findNext(e) {
-  const d = await getSeriesInfo(e.seriesId);
-  const all = Object.keys(d.episodes || {}).sort((a, b) => a - b).reduce((acc, s) => acc.concat((d.episodes[s] || []).map(ep => ({ ep, s }))), []);
-  const i = all.findIndex(x => String(x.ep.id) === String(e.id));
-  if (i < 0 || !all[i + 1]) return null;
-  return { series: { id: e.seriesId, name: e.name, img: e.img, cat: e.cat, genre: e.genre }, ep: all[i + 1].ep, s: all[i + 1].s };
+  const all = seriesEps(await getSeriesInfo(e.seriesId));
+  const i = all.findIndex(x => String(x.ep.id) === String(e.id)), n = i >= 0 ? all[nextIdx(all, i)] : null;
+  if (!n) return null;
+  return { series: { id: e.seriesId, name: e.name, img: e.img, cat: e.cat, genre: e.genre }, ep: n.ep, s: n.s };
 }
 async function nextEpisode(e) {
   try {
@@ -2891,8 +3360,8 @@ async function announceNext(e) {
     const n = await findNext(e);
     if (!n || !nowPlaying || nowPlaying.e !== e) return;
     nowPlaying.next = n;
-    const t = epTitle(n.ep.title, n.ep.episode_num || '');
-    window.NativePlayer.next(`S${n.s} F${n.ep.episode_num || ''}` + (/^Folge /.test(t) ? '' : ' · ' + t));
+    const t = epTitle(n.ep.title, epNum(n.ep));
+    window.NativePlayer.next(`S${n.s} F${epNum(n.ep)}` + (/^Folge /.test(t) ? '' : ' · ' + t));
   } catch (err) {}
 }
 
@@ -3196,19 +3665,50 @@ function voiceResult(text) {
   if (!text) return;
   $('.searchbox').classList.add('open'); $('#q').tabIndex = 0;
   $('#q').value = text;
-  go('search', text, current === 'search' ? 'replace' : 'push');
+  clearTimeout(searchT);
+  // gesprochene Suche gilt als abgeschickt: merken und gleich den besten Treffer auswählen
+  Promise.resolve(searchRun = go('search', text, current === 'search' ? 'replace' : 'push')).then(() => focusFirstHit(text, true));
 }
 // Suchfeld ist zu, solange nicht auf das Symbol gedrückt wird: Fernbedienung landet nie darauf (sonst öffnet sich die Tastatur)
 $('#searchBtn').onclick = () => {
   $('.searchbox').classList.add('open'); $('#q').tabIndex = 0;
   if (!$('#q').value && current !== 'search' && recentSearches().length) go('search', '');
   $('#q').focus();
+  warmSearch();
 };
-$('#q').addEventListener('input', debounce(() => {
+// Ergebnisse beim Tippen (kurz warten, bis eine Taste nachkommt); OK/Suchen auf der Tastatur sucht sofort
+let searchT = 0, searchRun = null;
+function runSearch(q) {
+  clearTimeout(searchT);
+  if (q.length >= 2) {
+    if (current === 'search' && currentArg === q && searchRun) return searchRun;
+    return (searchRun = go('search', q, current === 'search' ? 'replace' : 'push'));
+  }
+  if (!q && current === 'search' && currentArg) history.back();
+  return null;
+}
+// nach dem Abschicken: erster Treffer ausgewählt (Tastatur geht zu), Suchbegriff im Verlauf
+function focusFirstHit(q, fromVoice) {
+  if (current !== 'search' || currentArg !== q) return;
+  const a = document.activeElement;
+  if (!fromVoice && a !== $('#q')) return;
+  if (fromVoice && a && a !== document.body && a !== $('#brand') && a !== $('#micBtn') && a !== $('#q')) return;
+  const c = document.querySelector('#rows .card') || document.querySelector('#rows .search-cats button');
+  if (!c) return;
+  saveSearch(q);
+  c.focus();
+}
+$('#q').addEventListener('input', () => {
+  clearTimeout(searchT);
+  searchT = setTimeout(() => runSearch($('#q').value.trim()), 300);
+});
+$('#q').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.keyCode !== 13) return;
+  e.preventDefault();
   const q = $('#q').value.trim();
-  if (q.length >= 2) go('search', q, current === 'search' ? 'replace' : 'push');
-  else if (!q && current === 'search' && currentArg) history.back();
-}, 300));
+  if (q.length < 2) return;
+  Promise.resolve(runSearch(q)).then(() => focusFirstHit(q));
+});
 // In der App: Eingabefeld über die Bildschirmtastatur schieben, sobald sie aufgeht (OK auf dem Feld) oder getippt wird
 if (APP) {
   const isForm = t => t && t.matches && t.matches('#login input, #setup input');
@@ -3314,9 +3814,10 @@ function move(dir, rapid) {
   }
   if (!best) return;
   // aus dem Inhalt hoch ins Menü: auf den aktuellen Reiter (wie bei Netflix), nicht auf das nächstgelegene Element
-  if (TV && dir === 'up' && best.closest('#nav') && !cur.closest('#nav')) best = $('.links button.on') || best;
+  // in der Suche: zurück ins Suchfeld (Suchbegriff ändern)
+  if (TV && dir === 'up' && best.closest('#nav') && !cur.closest('#nav')) best = (current === 'search' && usable($('#q')) ? $('#q') : $('.links button.on')) || best;
   // von oben in die Folgenliste: direkt auf die Folge, mit der es weitergeht
-  if (dir === 'down' && best.classList.contains('ep') && !cur.classList.contains('ep')) { const c = best.parentNode.querySelector('.ep.cur'); if (c && usable(c)) best = c; }
+  if (dir === 'down' && best.closest('.ep') && !cur.closest('.ep')) { best = best.closest('.ep'); const c = best.parentNode.querySelector('.ep.cur'); if (c && usable(c)) best = c; }
   best.focus({ preventScroll: true });
   // schnelles Drücken/Halten: sofort springen statt jedes Mal eine neue Scroll-Animation zu starten (die ruckelt)
   const now = performance.now(); rapid = rapid || now - lastMoveAt < 350; lastMoveAt = now;
