@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
   // Fernbedienung für die Seite (Videos umrahmen, OK spielt im Vollbild): assets/web/ytnav.js
   private val ytNav: String by lazy { try { assets.open("web/ytnav.js").bufferedReader().use { it.readText() } } catch (e: Exception) { "" } }
   private var browserKeyAt = 0L
+  private var browserPending = false   // Taste wird gerade von ytnav.js verarbeitet: gehaltene Taste nicht stauen
   // noch keine Taste im Browser gedrückt: eine von der Seite selbst geöffnete Bildschirmtastatur wieder schließen
   private var browserTouched = false
   private fun injectNav(view: WebView) {
@@ -177,6 +178,7 @@ class MainActivity : AppCompatActivity() {
     if (!url.startsWith("https://") && !url.startsWith("http://")) return
     closeBrowser()
     browserTouched = false
+    browserPending = false
     val b = WebView(this)
     b.settings.apply {
       javaScriptEnabled = true; domStorageEnabled = true
@@ -1407,13 +1409,20 @@ class MainActivity : AppCompatActivity() {
         if (!down) return true
         // gehaltene Taste: höchstens alle 120 ms ein Schritt
         val now = SystemClock.uptimeMillis()
-        if (event.repeatCount > 0 && (name == "ok" || now - browserKeyAt < 120)) return true
+        if (event.repeatCount > 0 && (name == "ok" || browserPending || now - browserKeyAt < 120)) return true
         browserKeyAt = now
         val ev = KeyEvent(event)
+        browserPending = true
         b.evaluateJavascript("window.__ipfx?__ipfx.key('$name'):'native'") { r ->
+          browserPending = false
           if (browser !== b || r == null || !r.contains("native")) return@evaluateJavascript
           b.dispatchKeyEvent(ev)
           b.dispatchKeyEvent(KeyEvent.changeAction(ev, KeyEvent.ACTION_UP))
+          // OK auf dem Suchfeld: Bildschirmtastatur sicher öffnen
+          if (r.contains("native-ime")) try {
+            b.requestFocus()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(b, 0)
+          } catch (e: Exception) {}
         }
         return true
       }
@@ -1421,7 +1430,11 @@ class MainActivity : AppCompatActivity() {
         KeyEvent.KEYCODE_BACK -> {
           if (down && event.repeatCount == 0) b.evaluateJavascript("window.__ipfx?__ipfx.back():false") { r ->
             if (browser !== b || r == "true") return@evaluateJavascript
-            if (b.canGoBack()) b.goBack() else closeBrowser()
+            // die Zustimmungsseite (consent.youtube.com) beim Zurückgehen überspringen
+            val h = b.copyBackForwardList()
+            var steps = 1
+            while (h.currentIndex - steps >= 0 && (h.getItemAtIndex(h.currentIndex - steps)?.url ?: "").contains("consent.")) steps++
+            if (h.currentIndex - steps >= 0) b.goBackOrForward(-steps) else closeBrowser()
           }
           return true
         }

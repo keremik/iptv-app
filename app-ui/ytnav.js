@@ -302,10 +302,10 @@
         if (cur.kind === 'video') { play(cur.id); return 'handled'; }
         if (k === 'playpause') return 'handled';
         var el = cur.el;
-        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') { el.focus(); return 'native'; }   // Tastatur öffnen
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') { el.focus(); return 'native-ime'; }   // Tastatur öffnen
         el.click();
         // Lupe geöffnet: YouTube setzt den Cursor ins Suchfeld, dann wie OK im Suchfeld (Tastatur)
-        if (typing()) { cur = { kind: 'el', el: document.activeElement }; paint(); return 'native'; }
+        if (typing()) { cur = { kind: 'el', el: document.activeElement }; paint(); return 'native-ime'; }
         return 'handled';
       }
       move(k);
