@@ -99,7 +99,7 @@ Gerät und braucht keinen fremden Server.
   - **Player und Leistung:** Pause bleibt nach Neuverbindung, im Hintergrund gibt der Film-Player Speicher frei,
     Hintergrund-Aktualisierung der Listen ohne Ruckeln.
 - **Wie bei Netflix:**
-  - **Top 10 heute** (Filme und Serien, mit Rangnummern; Trends von TMDB, nur mit TMDB-Schlüssel).
+  - **Top 10 der letzten Woche** (Filme und Serien, mit Rangnummern; beliebteste Titel laut TMDB, nur mit TMDB-Schlüssel).
   - **Bewerten** in den Details: 👎 / 👍 / ❤. Beeinflusst die Empfehlungen, abgelehnte Titel werden nicht mehr vorgeschlagen.
   - **Mehr wie dieser** in den Details (gleiche Genres, dann gleiche Kategorie).
   - **Überrasch mich** im Titelbild der Startseite: spielt einen passenden, noch nicht gesehenen Titel.

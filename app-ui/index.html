@@ -532,7 +532,7 @@
     </div>
     <div class="sgroup" id="tmdbGroup">
       <h3>Top 10 und fehlende Poster (TMDB)</h3>
-      <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB zeigt die Startseite „Top 10 heute“, und Titel ohne Bild
+      <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB zeigt die Startseite „Top 10 der letzten Woche“, und Titel ohne Bild
         bekommen ihr Poster. So bekommst du ihn: themoviedb.org → Konto anlegen → Einstellungen → API → Schlüssel anfordern
         (Developer, privater Zweck) → den „API-Schlüssel“ (32 Zeichen) hier eintragen.</p>
       <div class="teamrow"><input id="tmdbIn" placeholder="API-Schlüssel (32 Zeichen)" autocomplete="off" spellcheck="false"><button type="button" class="btn more" id="tmdbCheck">Prüfen</button></div>
@@ -2445,12 +2445,13 @@ function fillMeta(meta, d) {
   if (d.genre) meta.append(el('span', 'tag', String(d.genre).split(/[,/]/).slice(0, 2).join(', ')));
 }
 
-// Top 10 heute (wie bei Netflix): Trends von TMDB, abgeglichen mit dem eigenen Angebot. Nur mit TMDB-Schlüssel.
+// Top 10 der letzten Woche (wie bei Netflix): beliebteste Titel laut TMDB, abgeglichen mit dem eigenen Angebot.
+// Nur mit TMDB-Schlüssel. Die Liste wird alle 6 Stunden neu geladen.
 let top10Busy = false;
 function top10(t) {
-  const c = store.get('top10', null);
-  if (tmdbKey && (!c || Date.now() - c.ts > 6 * 3600e3 || c.key !== tmdbKey.slice(0, 6)) && !top10Busy) refreshTop10();
-  return (c && c.key === tmdbKey.slice(0, 6) && c[t]) || [];
+  const c = store.get('top10', null), ok = !!c && c.key === tmdbKey.slice(0, 6) && c.w === 'week';
+  if (tmdbKey && (!ok || Date.now() - c.ts > 6 * 3600e3) && !top10Busy) refreshTop10();
+  return (ok && c[t]) || [];
 }
 async function refreshTop10() {
   top10Busy = true;
@@ -2458,13 +2459,18 @@ async function refreshTop10() {
     const get = async t => {
       const out = [];
       for (const pg of [1, 2]) {
-        const r = await tmdb(`trending/${t}/day?language=de-DE&page=${pg}`);
+        const r = await tmdb(`trending/${t}/week?language=de-DE&page=${pg}`);
         (r.results || []).forEach(x => out.push({ id: x.id, t: x.title || x.name || '', o: x.original_title || x.original_name || '' }));
       }
       return out;
     };
     const [movie, tv] = await Promise.all([get('movie'), get('tv')]);
-    store.set('top10', { ts: Date.now(), key: tmdbKey.slice(0, 6), movie, tv });
+    store.set('top10', { ts: Date.now(), key: tmdbKey.slice(0, 6), w: 'week', movie, tv });
+    // Startseite wurde ohne die Liste gebaut: jetzt neu zeichnen, wenn der Nutzer gerade nichts Offenes hat
+    if (current === 'home' && !overlays.length && $('#player').hidden && !$('#main').hidden && !document.querySelector('.modal-wrap') && window.scrollY < 50) {
+      const a = document.activeElement, idle = !a || a === document.body || a.classList.contains('play');
+      if (idle) render('home', null);
+    }
   } catch (e) {} finally { top10Busy = false; }
 }
 const nameKey = n => fold(n).replace(/[^a-z0-9]/g, '');
@@ -2480,7 +2486,7 @@ function top10Row(kind, items) {
     if (out.length >= 10) break;
   }
   if (out.length < 3) return null;
-  return { title: kind === 'series' ? 'Top 10 Serien heute' : 'Top 10 Filme heute', items: out, cardOpts: it => ({ rank: out.indexOf(it) + 1 }) };
+  return { title: kind === 'series' ? 'Top 10 Serien der letzten Woche' : 'Top 10 Filme der letzten Woche', items: out, cardOpts: it => ({ rank: out.indexOf(it) + 1 }) };
 }
 // „Überrasch mich“: ein passender, noch nicht gesehener und nicht abgelehnter Film oder eine Serie per Zufall
 async function surprise() {
@@ -4106,7 +4112,7 @@ function showAccount() {
 let acctTok = 0;
 $('#tmdbCheck').onclick = async () => {
   const k = $('#tmdbIn').value.trim();
-  if (!k) { $('#tmdbRes').textContent = 'Kein Schlüssel: ohne „Top 10 heute“ und ohne Poster von TMDB.'; return; }
+  if (!k) { $('#tmdbRes').textContent = 'Kein Schlüssel: ohne „Top 10 der letzten Woche“ und ohne Poster von TMDB.'; return; }
   $('#tmdbRes').textContent = 'Prüfe …';
   try { await tmdb('configuration', k); $('#tmdbRes').textContent = '✓ Schlüssel funktioniert.'; }
   catch (e) { $('#tmdbRes').textContent = e.message === 'Schlüssel ungültig' ? '✗ Schlüssel ungültig. Bitte genau so eintragen, wie er bei TMDB steht.' : 'Prüfung gerade nicht möglich (keine Verbindung).'; }
