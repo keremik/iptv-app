@@ -153,7 +153,7 @@ class MainActivity : AppCompatActivity() {
     stillAsk = false; showStatus(null)
     val p = player ?: return
     if (!go) { reportTime(); hidePlayer(); runJs("window.__player&&__player.back&&__player.back()"); return }
-    if (isLive) { reload(); main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000) } else p.play()
+    if (isLive) { reload(play = true); main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000) } else p.play()
   }
   @Volatile private var playSeq = 0
   private var shownSeq = 0
@@ -162,10 +162,23 @@ class MainActivity : AppCompatActivity() {
   // Fernbedienung für die Seite (Videos umrahmen, OK spielt im Vollbild): assets/web/ytnav.js
   private val ytNav: String by lazy { try { assets.open("web/ytnav.js").bufferedReader().use { it.readText() } } catch (e: Exception) { "" } }
   private var browserKeyAt = 0L
-  private fun injectNav(view: WebView) { if (ytNav.isNotEmpty()) try { view.evaluateJavascript(ytNav, null) } catch (e: Exception) {} }
+  private var browserPending = false   // Taste wird gerade von ytnav.js verarbeitet: gehaltene Taste nicht stauen
+  // noch keine Taste im Browser gedrückt: eine von der Seite selbst geöffnete Bildschirmtastatur wieder schließen
+  private var browserTouched = false
+  private fun injectNav(view: WebView) {
+    if (ytNav.isNotEmpty()) try { view.evaluateJavascript(ytNav, null) } catch (e: Exception) {}
+    // Setzt die Seite den Fokus ins Suchfeld und öffnet die Tastatur, landen alle Pfeiltasten in der Tastatur
+    // (man kann dann nur den Suchtext ändern, aber keine Videos auswählen). Bis zum ersten Tastendruck schließen.
+    if (!browserTouched && view === browser) try {
+      (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+        .hideSoftInputFromWindow(view.windowToken, 0)
+    } catch (e: Exception) {}
+  }
   private fun openBrowser(url: String) {
     if (!url.startsWith("https://") && !url.startsWith("http://")) return
     closeBrowser()
+    browserTouched = false
+    browserPending = false
     val b = WebView(this)
     b.settings.apply {
       javaScriptEnabled = true; domStorageEnabled = true
@@ -611,13 +624,17 @@ class MainActivity : AppCompatActivity() {
     val r = Runnable { retryTask = null; if (tok == playToken && overlay.visibility == View.VISIBLE) f() }
     retryTask = r; main.postDelayed(r, ms)
   }
-  // Stream frisch laden (nicht den alten Puffer wiederholen); Filme an derselben Stelle, Live am aktuellen Punkt
-  private fun reload(url: String? = null) {
+  // Stream frisch laden (nicht den alten Puffer wiederholen); Filme an derselben Stelle, Live am aktuellen Punkt.
+  // play = null: Zustand beibehalten. Hatte der Nutzer pausiert (oder die App liegt im Hintergrund), bleibt die
+  // Wiedergabe nach dem Neuverbinden angehalten – vorher lief ein pausierter Film nach einem Verbindungsfehler
+  // plötzlich von selbst weiter (auch im Hintergrund mit Ton).
+  private fun reload(url: String? = null, play: Boolean? = null, atMs: Long = -1L) {
     val p = player ?: return
     val u = url ?: urls.getOrNull(urlIdx) ?: return
-    val pos = p.currentPosition
+    val pos = if (atMs >= 0) atMs else p.currentPosition
+    val wantPlay = play ?: p.playWhenReady
     if (isLive) p.setMediaItem(MediaItem.fromUri(u)) else p.setMediaItem(MediaItem.fromUri(u), pos)
-    p.prepare(); p.playWhenReady = !stillAsk   // bei offener Frage "Schaust du noch?" angehalten lassen
+    p.prepare(); p.playWhenReady = wantPlay && !stillAsk   // bei offener Frage "Schaust du noch?" angehalten lassen
     stallSince = 0; lastBuffered = 0; lastProgress = SystemClock.uptimeMillis(); loadStartAt = lastProgress
   }
 
@@ -636,7 +653,7 @@ class MainActivity : AppCompatActivity() {
     if ((code == 401 || code == 403) && !authRetry) {
       // oft nur die alte Verbindung beim Anbieter noch offen: kurz warten, dann nochmal
       authRetry = true
-      showStatus("Verbindung wird wiederhergestellt …")
+      showStatus(RECONNECT)
       later(2000) { reload() }
       return
     }
@@ -644,13 +661,13 @@ class MainActivity : AppCompatActivity() {
     val maxTries = if (isLive) (if (code >= 500) 1 else 2) else 6
     if (code != 401 && code != 403 && code != 404 && attempts < maxTries) {
       attempts++
-      showStatus("Verbindung wird wiederhergestellt …")
+      showStatus(RECONNECT)
       later(longArrayOf(250, 1000, 2000, 3000, 4000, 5000)[attempts - 1]) { reload() }
       return
     }
     if (isLive && urlIdx + 1 < urls.size) {
       urlIdx++; attempts = 0
-      showStatus("Verbindung wird wiederhergestellt …")
+      showStatus(RECONNECT)
       later(200) { reload(urls[urlIdx]) }
       return
     }
@@ -698,9 +715,11 @@ class MainActivity : AppCompatActivity() {
             val p = player ?: return@post
             // nur im Vordergrund (im Hintergrund ist Live absichtlich getrennt)
             if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || stillAsk) return@post
-            if (overlay.visibility == View.VISIBLE && (p.playerError != null || p.playbackState != Player.STATE_READY)) {
+            // nicht bei einem zu Ende gelaufenen Film (sonst meldet er sich ein zweites Mal als beendet)
+            if (overlay.visibility == View.VISIBLE && (p.playerError != null ||
+                  (p.playbackState != Player.STATE_READY && p.playbackState != Player.STATE_ENDED))) {
               retryTask?.let { main.removeCallbacks(it) }; retryTask = null
-              attempts = 0; showStatus("Verbindung wird wiederhergestellt …"); reload()
+              attempts = 0; showStatus(RECONNECT); reload()
             }
           }
         }
@@ -805,7 +824,14 @@ class MainActivity : AppCompatActivity() {
     if (p.playWhenReady) {
       val tok = playToken
       p.pause(); showStatus("Bildschirm wird angepasst …")
-      main.postDelayed({ if (tok == playToken && overlay.visibility == View.VISIBLE) { showStatus(null); p.play() } }, 2500)
+      main.postDelayed({
+        if (tok == playToken && overlay.visibility == View.VISIBLE) {
+          showStatus(null)
+          // nur im Vordergrund weiterspielen: wurde die App während der Umschaltung verlassen (Home-Taste),
+          // lief der Film sonst im Hintergrund mit Ton weiter
+          if (!stillAsk && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) p.play()
+        }
+      }, 2500)
     }
   }
   private val restoreLater = Runnable { restoreMode() }
@@ -850,7 +876,11 @@ class MainActivity : AppCompatActivity() {
       if (state == Player.STATE_READY && bufStart > 0) {
         android.util.Log.i("IPFLIX", "Puffern beendet nach ${now - bufStart} ms (live=$isLive)"); bufStart = 0
       }
-      if (state == Player.STATE_READY) startTimer()
+      if (state == Player.STATE_READY) {
+        startTimer()
+        // nach dem Neuverbinden eines pausierten Titels: Hinweis nicht stehen lassen (er verschwand sonst erst beim Abspielen)
+        if (player?.playWhenReady == false && !stillAsk && statusView.text?.toString() == RECONNECT) showStatus(null)
+      }
       if (state == Player.STATE_ENDED) {
         if (isLive) {
           // Live-Stream bricht ab (Anbieter trennt die Verbindung): neu verbinden statt aufhören
@@ -1004,6 +1034,7 @@ class MainActivity : AppCompatActivity() {
     val p = player ?: return
     lastInputAt = SystemClock.uptimeMillis(); stillAsk = false
     main.removeCallbacks(stillTick); main.postDelayed(stillTick, 30_000)
+    main.removeCallbacks(bgRelease); bgStopped = false
     applySubSize()
     reportQuality(true)
     endSyncTest()
@@ -1301,6 +1332,7 @@ class MainActivity : AppCompatActivity() {
   }
   private fun hidePlayer() {
     main.removeCallbacks(stillTick); stillAsk = false
+    main.removeCallbacks(bgRelease); bgStopped = false
     reportQuality(true)
     endSyncTest()
     if (sleepAt > 0) { sleepAt = 0; sleepWarned = false; main.removeCallbacks(sleepTick) }
@@ -1365,6 +1397,7 @@ class MainActivity : AppCompatActivity() {
     // Eingebauter Browser (YouTube-Trailer): die Pfeile wählen Videos (ytnav.js), OK spielt, Zurück schließt den Player,
     // geht eine Seite zurück bzw. schließt den Browser. Nur beim Tippen im Suchfeld gehen links/rechts/OK an die Seite.
     browser?.let { b ->
+      if (down) browserTouched = true
       val name = when (k) {
         KeyEvent.KEYCODE_DPAD_UP -> "up"; KeyEvent.KEYCODE_DPAD_DOWN -> "down"
         KeyEvent.KEYCODE_DPAD_LEFT -> "left"; KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
@@ -1376,13 +1409,20 @@ class MainActivity : AppCompatActivity() {
         if (!down) return true
         // gehaltene Taste: höchstens alle 120 ms ein Schritt
         val now = SystemClock.uptimeMillis()
-        if (event.repeatCount > 0 && (name == "ok" || now - browserKeyAt < 120)) return true
+        if (event.repeatCount > 0 && (name == "ok" || browserPending || now - browserKeyAt < 120)) return true
         browserKeyAt = now
         val ev = KeyEvent(event)
+        browserPending = true
         b.evaluateJavascript("window.__ipfx?__ipfx.key('$name'):'native'") { r ->
+          browserPending = false
           if (browser !== b || r == null || !r.contains("native")) return@evaluateJavascript
           b.dispatchKeyEvent(ev)
           b.dispatchKeyEvent(KeyEvent.changeAction(ev, KeyEvent.ACTION_UP))
+          // OK auf dem Suchfeld: Bildschirmtastatur sicher öffnen
+          if (r.contains("native-ime")) try {
+            b.requestFocus()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(b, 0)
+          } catch (e: Exception) {}
         }
         return true
       }
@@ -1390,7 +1430,11 @@ class MainActivity : AppCompatActivity() {
         KeyEvent.KEYCODE_BACK -> {
           if (down && event.repeatCount == 0) b.evaluateJavascript("window.__ipfx?__ipfx.back():false") { r ->
             if (browser !== b || r == "true") return@evaluateJavascript
-            if (b.canGoBack()) b.goBack() else closeBrowser()
+            // die Zustimmungsseite (consent.youtube.com) beim Zurückgehen überspringen
+            val h = b.copyBackForwardList()
+            var steps = 1
+            while (h.currentIndex - steps >= 0 && (h.getItemAtIndex(h.currentIndex - steps)?.url ?: "").contains("consent.")) steps++
+            if (h.currentIndex - steps >= 0) b.goBackOrForward(-steps) else closeBrowser()
           }
           return true
         }
@@ -1588,10 +1632,32 @@ class MainActivity : AppCompatActivity() {
     reportTime()
     runJs("window.__player&&__player.hidden&&__player.hidden()")
     super.onPause(); player?.pause()
+    // YouTube-Trailer im eingebauten Browser nicht im Hintergrund weiterlaufen lassen (Ton lief sonst weiter)
+    browser?.let { try { it.onPause() } catch (e: Exception) {} }
+  }
+  // Film/Serie im Hintergrund: nach kurzer Zeit Puffer (bis ca. 200 MB) und Anbieter-Verbindung freigeben.
+  // Auf dem 2-GB-Stick beendet Android sonst gern die ganze App im Hintergrund; viele Anbieter erlauben
+  // außerdem nur eine Verbindung. Beim Zurückkommen lädt onResume an derselben Stelle neu (weiter pausiert).
+  private var bgStopped = false
+  private var bgPosMs = 0L
+  private val bgRelease = Runnable {
+    val p = player ?: return@Runnable
+    if (isLive || syncTest || overlay.visibility != View.VISIBLE || bgStopped) return@Runnable
+    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@Runnable
+    val st = p.playbackState
+    if (st != Player.STATE_READY && st != Player.STATE_BUFFERING) return@Runnable   // zu Ende oder Fehler: nichts tun
+    bgPosMs = p.currentPosition; bgStopped = true
+    main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null
+    p.playWhenReady = false; p.stop()
+    android.util.Log.i("IPFLIX", "Hintergrund: Puffer freigegeben bei ${bgPosMs / 1000} s")
   }
   override fun onStop() {
     super.onStop()
     main.removeCallbacks(restoreLater); restoreMode()   // App verlassen: Fernseher wieder auf die normale Bildrate
+    // Bildrate beim nächsten Abspielen erneut anpassen (sonst lief z. B. ein 24p-Film nach der Rückkehr mit 60 Hz)
+    fpsToken = -1
+    main.removeCallbacks(bgRelease)
+    if (!isLive && overlay.visibility == View.VISIBLE) main.postDelayed(bgRelease, BG_RELEASE_MS)
     // Live im Hintergrund (Home-Taste, Fernseher aus): Verbindung zum Anbieter freigeben (oft nur eine erlaubt).
     // Beim Zurückkommen verbindet onResume neu.
     if (isLive && overlay.visibility == View.VISIBLE) { reportQuality(true); qReady = false; qToken = -1; main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null; player?.stop() }
@@ -1599,9 +1665,20 @@ class MainActivity : AppCompatActivity() {
   override fun onResume() {
     super.onResume()
     runJs("window.__player&&__player.shown&&__player.shown()")
+    browser?.let { try { it.onResume() } catch (e: Exception) {} }
+    main.removeCallbacks(bgRelease)
     val p = player
     // Live nach der Rückkehr frisch verbinden (die alte Verbindung ist oft schon weg)
-    if (p != null && isLive && overlay.visibility == View.VISIBLE && !stillAsk) { reload(); main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000) }
+    if (p != null && isLive && overlay.visibility == View.VISIBLE && !stillAsk) { reload(play = true); main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000) }
+    // Film, dessen Puffer im Hintergrund freigegeben wurde: an derselben Stelle neu laden, pausiert lassen
+    if (bgStopped) {
+      bgStopped = false
+      if (p != null && !isLive && overlay.visibility == View.VISIBLE) {
+        reload(play = false, atMs = bgPosMs)
+        main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000)
+        playerView.showController()
+      }
+    }
   }
 
   // ---------- Sprachsuche ----------
@@ -1626,6 +1703,7 @@ class MainActivity : AppCompatActivity() {
 
   override fun onDestroy() {
     closeBrowser()
+    try { probeExec.shutdownNow() } catch (e: Exception) {}   // sonst bleibt bei jedem Neuaufbau ein Thread zurück
     main.removeCallbacksAndMessages(null)
     player?.release(); player = null
     try { webView.destroy() } catch (e: Exception) {}
@@ -1640,6 +1718,9 @@ class MainActivity : AppCompatActivity() {
     const val LIVE_START_US = 2_500_000L
     const val LIVE_REBUFFER_US = 6_000_000L
     const val DEBUG_LOG = false
+    const val RECONNECT = "Verbindung wird wiederhergestellt …"
+    // so lange darf ein pausierter Film im Hintergrund seinen Puffer und die Anbieter-Verbindung behalten
+    const val BG_RELEASE_MS = 20_000L
     private var lastUiGone = -100000L
   }
 

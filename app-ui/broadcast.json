@@ -1,45 +1,39 @@
 {
-  "updated": "2026-11-17T02:20:00Z",
+  "updated": "2026-12-17T12:00:00Z",
   "matches": [
     {
-      "id": "2527825",
+      "id": "2527862",
       "home": "Galatasaray",
-      "away": "Samsunspor",
-      "kickoff": "2026-11-21T13:00:00Z",
+      "away": "Alanyaspor",
+      "league": "Turkish Super Lig",
+      "kickoff": "2026-12-19T16:00:00Z",
+      "venue": "RAMS Park",
       "channels": ["beIN Sports 1"],
       "family": ["beIN Sports"],
       "status": "erwartet",
-      "note": "Mehrere türkische Medien nennen beIN Sports 1. beIN hatte den genauen Kanal am 16.11. noch nicht in der eigenen Programmübersicht.",
+      "note": "Süper Lig, 16. Spieltag, 19:00 Uhr türkischer Zeit. Mehrere türkische Medien nennen beIN Sports 1; die Wochenübersicht von beIN lag am 17.12. noch nicht vor.",
       "sources": [
-        "https://www.milliyet.com.tr/bilgi-rehberi/galatasaray-samsunspor-maci-ne-zaman-saat-kacta-hangi-kanalda-galatasaray-samsunspor-maci-nerede-oynanacak-7701856",
-        "https://www.habercitv.com.tr/galatasaray-samsunspor-maci-ne-zaman-saat-kacta-hangi-kanalda"
+        "https://www.sporekrani.com/home/match/497178/2026/12/19/galatasaray-alanyaspor-trendyol-super-lig-hangi-kanalda",
+        "https://haberton.com/galatasaray-alanyaspor-maci-ne-zaman-saat-kacta-ve-hangi-kanalda-osimhen-ve-leao-oynayacak-mi/",
+        "https://www.inegolonline.com/haber/galatasaray-alanyaspor-maci-ne-zaman-saat-kacta-hangi-kanalda-348455"
       ]
     },
     {
-      "id": "2594655",
+      "id": "superkupa-2026-hf1",
       "home": "Galatasaray",
-      "away": "Aston Villa",
-      "kickoff": "2026-11-24T17:45:00Z",
-      "channels": ["TRT 1"],
-      "family": ["tabii", "TRT Spor"],
+      "away": "Konyaspor",
+      "league": "Turkish Super Cup",
+      "kickoff": "2027-01-04T17:30:00Z",
+      "venue": "Yeni Adana Stadyumu",
+      "channels": [],
+      "family": [],
       "status": "erwartet",
-      "note": "Laut mehreren Medien live und unverschlüsselt bei TRT 1. Eine eigene Ankündigung von TRT lag am 17.11. noch nicht vor.",
+      "note": "Turkcell Süper Kupa 2026, Halbfinale, 20:30 Uhr türkischer Zeit (TFF-Auslosung). Steht nicht bei TheSportsDB, daher hier eingetragen. Übertragung durch Turkuvaz Medya, laut Fotomaç bei ATV und A Spor; welcher der beiden Sender das Spiel zeigt, ist noch offen – deshalb kein fester Sender: die App nimmt die Senderregel (ATV/A Spor) und das Programm des Anbieters. Finale am 09.01.2027 in Antalya (20:30 Uhr), Gegner offen.",
       "sources": [
-        "https://www.cnnturk.com/spor/futbol/galatasaray-aston-villa-maci-ne-zaman-hangi-kanalda-galatasaray-aston-villa-maci-saat-kacta-sifreli-mi-sifresiz-mi-3488645",
-        "https://www.fotomac.com.tr/galatasaray/2026/11/16/galatasaray-aston-villa-maci-ne-zaman-sampiyonlar-liginde-5-hafta"
-      ]
-    },
-    {
-      "id": "2527832",
-      "home": "Beşiktaş",
-      "away": "Galatasaray",
-      "kickoff": "2026-11-30T18:00:00Z",
-      "channels": ["beIN Sports 1"],
-      "family": ["beIN Sports"],
-      "status": "erwartet",
-      "note": "Die Süper Lig läuft in dieser Saison bei beIN Sports. Der genaue Kanal steht noch nicht fest, Derbys laufen üblicherweise auf beIN Sports 1.",
-      "sources": [
-        "https://www.birgun.net/haber/2026-2027-sezonunda-hangi-lig-hangi-kanalda-yayinlanacak-725840"
+        "https://www.aa.com.tr/tr/spor/turkcell-super-kupada-yari-final-maclarinin-adresleri-belli-oldu/4150429",
+        "https://www.sondakika.com/spor/haber-super-kupa-yari-finalinde-galatasaray-ile-20500272/",
+        "https://www.fotomac.com.tr/super-kupa/2026/12/02/turkcell-super-kupanin-tarihleri-ve-yerleri-belli-oldu",
+        "https://www.hurriyet.com.tr/sporarena/super-kupada-yari-final-eslesmelerinin-oynanacagi-statlar-belli-oldu-43404885"
       ]
     }
   ]

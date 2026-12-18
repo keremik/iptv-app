@@ -67,6 +67,23 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 4.8 (Prüfung durch 10 Agenten):**
+  - **Serien:** ✓-Knopf je Folge, „Staffel als gesehen markieren“, Hinweis „Neue Folge“ bei weitergeschauten Serien,
+    Specials am Ende, doppelte Folgen entfernt. Filme: „Fortsetzen“ und „↺ Von vorn“, danach „Erneut ansehen“.
+  - **Live-TV:** im Info-Bereich die laufende Sendung mit Fortschritt und „Danach“, Programmzeile aktualisiert sich selbst,
+    Senderliste im Player auch bei sehr vielen Sendern flüssig.
+  - **Suche:** findet auch ohne Sonderzeichen (ı, ş, ü, ß), Wortanfänge zuerst, kleine Tippfehler erlaubt, jede Fassung nur einmal.
+  - **Startseite:** keine doppelten Titel über die Reihen hinweg, Kategorien nach Sehgewohnheit, Erwachsenen- und
+    Mini-Kategorien nicht auf der Startseite.
+  - **Lieblingsverein:** „Anpfiff in X Min.“, die nächsten zwei Spiele, Erinnerung 10 Minuten vor Anpfiff, verlegte Spiele
+    ausgeblendet, Süper Kupa (ATV/A Spor), LIVE-Kennzeichen.
+  - **Anmeldung/Einstellungen:** Bereich „Konto“ (Abo gültig bis, belegte Streams), Warnung 5 Tage vor Ablauf, verständliche
+    Fehlermeldungen statt Endlos-Laden, Seite „Anbieter nicht erreichbar“ mit automatischem Neuversuch, Zurück speichert.
+  - **Fernbedienung:** gehaltenes OK startet nichts mehr doppelt, nach Zurück bleibt die Auswahl auf demselben Titel,
+    Fehlerhinweise lassen sich mit Zurück schließen, kurzes Anstoßen am Reihenende.
+  - **YouTube-Trailer:** Werbung wird übersprungen, Zustimmungsseite automatisch abgelehnt und beim Zurückgehen übersprungen.
+  - **Player und Leistung:** Pause bleibt nach Neuverbindung, im Hintergrund gibt der Film-Player Speicher frei,
+    Hintergrund-Aktualisierung der Listen ohne Ruckeln.
 - **Wie bei Netflix:**
   - **Top 10 heute** (Filme und Serien, mit Rangnummern; Trends von TMDB, nur mit TMDB-Schlüssel).
   - **Bewerten** in den Details: 👎 / 👍 / ❤. Beeinflusst die Empfehlungen, abgelehnte Titel werden nicht mehr vorgeschlagen.
