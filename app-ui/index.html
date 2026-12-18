@@ -1265,10 +1265,16 @@ async function groupedRaw(k, cats, all) {
 }
 // nach Datum sortiert; je Liste gemerkt (20.000 Filme jedes Mal neu zu sortieren kostet auf dem Stick spürbar Zeit)
 const newestMemo = new WeakMap();
-const newest = items => { let r = newestMemo.get(items); if (!r) { r = [...items].sort((a, b) => b.added - a.added); newestMemo.set(items, r); } return r; };
-function pickHero(items) {
-  const pool = [];
-  for (const it of newest(items)) { if (it.img) pool.push(it); if (pool.length >= 30) break; }
+const addedOf = it => it._new || it.added;
+const newest = items => { let r = newestMemo.get(items); if (!r) { r = [...items].sort((a, b) => addedOf(b) - addedOf(a)); newestMemo.set(items, r); } return r; };
+// Titelbild: einer der neuesten Titel mit Bild; mit kind nur Ungesehenes, nichts Abgelehntes und nichts schlecht Bewertetes
+function pickHero(items, kind) {
+  const pool = [], fresh = kind ? notSeen(kind) : null;
+  for (const it of newest(items)) {
+    const r = parseFloat(it.rating) || 0;
+    if (it.img && !(r > 0 && r < 5) && (!fresh || fresh(it))) pool.push(it);
+    if (pool.length >= 30) break;
+  }
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -1287,8 +1293,10 @@ const resumes = () => store.get('resume', {});
 
 /* ---------- Sehgewohnheiten und Empfehlungen (bleiben in diesem Browser) ---------- */
 let prefs = store.get('prefs', null) || {};
-['chan', 'cat', 'seen', 'last', 'genre'].forEach(k => { if (!prefs[k]) prefs[k] = {}; });
+// seenW/noW: gesehene und abgelehnte Werke nach Titel (gilt auch für andere Fassungen: 4K, andere Sprache, andere Kategorie)
+['chan', 'cat', 'seen', 'last', 'genre', 'seenW', 'noW'].forEach(k => { if (!prefs[k]) prefs[k] = {}; });
 const savePrefs = () => store.set('prefs', prefs);
+const pmap = k => prefs[k] || (prefs[k] = {});   // Teil der Vorlieben, auch nach dem Zurücksetzen vorhanden
 let liveSession = null;
 
 // Gezählt wird nur echte Wiedergabe (ab dem ersten Bild), und erst nach 20 Sekunden:
@@ -1347,7 +1355,12 @@ function markSeen(e) {
   prefs.seen[seenKey(kind, id)] = Date.now();
   const keys = Object.keys(prefs.seen);
   if (keys.length > 500) keys.sort((a, b) => prefs.seen[a] - prefs.seen[b]).slice(0, keys.length - 500).forEach(k => delete prefs.seen[k]);
-  if (e.cat != null) prefs.last[kind] = { name: e.name, cat: e.cat, id, ts: Date.now() };
+  const wk = workId(kind, e.name);
+  const sw = pmap('seenW');
+  if (wk) sw[wk] = Date.now();
+  const wks = Object.keys(sw);
+  if (wks.length > 500) wks.sort((a, b) => sw[a] - sw[b]).slice(0, wks.length - 500).forEach(k => delete sw[k]);
+  if (e.cat != null) prefs.last[kind] = { name: e.name, cat: e.cat, id, ts: Date.now(), genre: e.genre || '' };
   savePrefs();
 }
 // Bewertungen wie bei Netflix: 👎 (-1) nicht meins, 👍 (1) gefällt mir, ❤ (2) super. Beeinflusst die Empfehlungen.
@@ -1359,14 +1372,20 @@ function rateItem(it, v) {
   if (now) r[k] = now; else delete r[k];
   const ks = Object.keys(r); if (ks.length > 2000) ks.slice(0, ks.length - 2000).forEach(x => delete r[x]);
   store.set('ratings', r);
+  const wk = workId(it.kind === 'series' ? 'series' : 'movie', it.name);
+  if (wk) { if (now === -1) pmap('noW')[wk] = 1; else delete pmap('noW')[wk]; }
   bumpCat(it.kind === 'series' ? 'series' : 'movie', it.cat, RATE_PTS[now] - RATE_PTS[old], it.genre);
   return now;
 }
+// Schon gesehen, angefangen oder abgelehnt (👎) nicht mehr vorschlagen – auch nicht in einer anderen Fassung desselben Titels
 const notSeen = kind => {
-  const inProgress = new Set(Object.values(resumes()).map(e => seenKey(vodKind(e), e.kind === 'movie' ? e.id : e.seriesId)));
-  const r = ratings(), pre = kind === 'series' ? 's' : 'm';
-  // abgelehnte (👎) Titel nicht mehr vorschlagen
-  return it => !prefs.seen[seenKey(kind, it.id)] && !inProgress.has(seenKey(kind, it.id)) && r[pre + it.id] !== -1;
+  const res = Object.values(resumes());
+  const inProgress = new Set(res.map(e => seenKey(vodKind(e), e.kind === 'movie' ? e.id : e.seriesId)));
+  const r = ratings(), pre = kind === 'series' ? 's' : 'm', work = new Set();
+  res.forEach(e => { if (vodKind(e) === kind) work.add(titleKey(e.name)); });
+  [pmap('seenW'), pmap('noW')].forEach(o => Object.keys(o).forEach(k => { if (k.charAt(0) === pre) work.add(k.slice(2)); }));
+  work.delete('');
+  return it => !prefs.seen[seenKey(kind, it.id)] && !inProgress.has(seenKey(kind, it.id)) && r[pre + it.id] !== -1 && !work.has(nkOf(it));
 };
 // Gut bewertete zuerst, dann die neuesten
 const byAppeal = items => [...items].sort((a, b) =>
@@ -1381,9 +1400,17 @@ function recommend(kind, items, max) {
     .map(k => ({ t, v: k.slice(pre.length), s: prefs[t][k] })).sort((a, b) => b.s - a.s).slice(0, n);
   const cats = top('cat', 4).concat(top('genre', 3));
   if (!cats.length) return [];
-  const fresh = notSeen(kind);
-  const pools = cats.map(c => byAppeal(items.filter(it => fresh(it) &&
-    (c.t === 'cat' ? String(it.cat) === c.v : genresOf(it.genre).indexOf(c.v) >= 0))));
+  // ein Durchlauf über die Liste (statt einer Suche je Vorliebe): auf dem Stick spürbar schneller
+  const fresh = notSeen(kind), byCat = new Map(), byGenre = new Map(), pools = cats.map(() => []);
+  cats.forEach((c, i) => (c.t === 'cat' ? byCat : byGenre).set(c.v, i));
+  for (const it of items) {
+    const ci = byCat.get(String(it.cat));
+    const gi = byGenre.size && it.genre ? genresOfIt(it).map(g => byGenre.get(g)).filter(i => i !== undefined) : [];
+    if ((ci === undefined && !gi.length) || !fresh(it)) continue;
+    if (ci !== undefined) pools[ci].push(it);
+    gi.forEach(i => pools[i].push(it));
+  }
+  for (let i = 0; i < pools.length; i++) pools[i] = byAppeal(pools[i]);
   const total = cats.reduce((a, c) => a + c.s, 0), credit = cats.map(() => 0), out = [];
   while (out.length < max) {
     let best = -1;
@@ -1399,12 +1426,21 @@ function recommend(kind, items, max) {
   }
   return out;
 }
+// „Weil du X gesehen hast“: gleiche Genres zählen am meisten, dann gleiche Kategorie; nie X selbst (auch nicht in anderer Fassung)
 function becauseRow(kind, items) {
   const l = prefs.last[kind];
   if (!l) return null;
-  const fresh = notSeen(kind);
-  const list = byAppeal(items.filter(it => String(it.cat) === String(l.cat) && String(it.id) !== String(l.id) && fresh(it))).slice(0, 40);
-  return list.length >= 4 ? { title: `Weil du „${pretty(l.name).title}“ gesehen hast`, items: list } : null;
+  const pre = kind === 'series' ? 's' : 'm', lk = titleKey(l.name);
+  if (ratings()[pre + l.id] === -1 || pmap('noW')[pre + ':' + lk]) return null;   // abgelehnt: keine Vorschläge dazu
+  const fresh = notSeen(kind), g = genresOf(l.genre), cat = String(l.cat), sc = [];
+  for (const it of items) {
+    let s = String(it.cat) === cat ? 1 : 0;
+    if (g.length && it.genre) { const xg = genresOfIt(it); for (const t of g) if (xg.indexOf(t) >= 0) s += 2; }
+    if (s && String(it.id) !== String(l.id) && nkOf(it) !== lk && fresh(it)) sc.push([it, s]);
+  }
+  const good = it => (parseFloat(it.rating) || 0) >= 7 ? 1 : 0;
+  const list = sc.sort((a, b) => b[1] - a[1] || good(b[0]) - good(a[0]) || b[0].added - a[0].added).slice(0, 40).map(x => x[0]);
+  return list.length >= 4 ? { title: `Weil du „${pretty(l.name).title}“ gesehen hast`, items: list, fresh: true } : null;
 }
 // Für Vorschläge (Titelbild, Empfohlen, Weil du ..., Neu bei ...): nur Inhalte in den gewählten Sprachen;
 // gibt es einen Film in mehreren Sprachen, nur die bevorzugte Fassung (Reihenfolge: Deutsch, Türkisch, ...).
@@ -1412,21 +1448,59 @@ function becauseRow(kind, items) {
 const langRank = k => { const i = LANG_KEYS.indexOf(k); return i < 0 ? 99 : i; };
 const QWORDS = /\b(4k|uhd|2160p|fhd|1080p|hd|720p|sd|hevc|h265|x265|hdr|multi)\b/g;
 const workKey = it => it.tmdb ? 't' + it.tmdb : fold(it.name).replace(QWORDS, '').replace(/[^a-z0-9]/g, '') + '|' + (it.year || '');
+// Titel ohne Qualität und Jahr ("Dune (2021) 4K" -> "dune"): derselbe Titel in anderer Fassung, auch ohne TMDB-Nummer
+const PAREN_YEAR = /[\[(]\s*((?:19|20)\d\d)\s*[\])]/;
+const titleKey = n => fold(n).replace(PAREN_YEAR, ' ').replace(QWORDS, ' ').replace(/[^a-z0-9]/g, '');
+const nkOf = it => it._nk !== undefined ? it._nk : (it._nk = titleKey(it.name));
+const workId = (kind, name) => { const k = titleKey(name); return k ? (kind === 'series' ? 's:' : 'm:') + k : ''; };
+const genresOfIt = it => it._g || (it._g = genresOf(it.genre));
 const suggMemo = { src: null, langs: '', out: null };
 function sugg(items) {
-  if (!langs.length) return items;
   const lk = langs.join();
   if (suggMemo.src === items && suggMemo.langs === lk) return suggMemo.out;
-  const best = new Map();
-  for (const it of items) {
-    if (langs.indexOf(it.lang) < 0) continue;
-    const k = workKey(it), cur = best.get(k);
-    // bevorzugte Sprache zuerst, bei gleicher Sprache die beste Auflösung
-    if (!cur || langRank(it.lang) < langRank(cur.lang) ||
-        (langRank(it.lang) === langRank(cur.lang) && quality(it.raw || it.name).rank > quality(cur.raw || cur.name).rank)) best.set(k, it);
+  const pick = langs.length ? items.filter(it => langs.indexOf(it.lang) >= 0) : items;
+  // Eine Fassung je Werk. Gleiches Werk: gleiche TMDB-Nummer oder gleicher Titel und gleiches Jahr.
+  // Fassungen ohne TMDB-Nummer oder ohne Jahr (oft in 4K- oder Plattform-Kategorien) zählen zum gleichnamigen Werk,
+  // solange der Titel eindeutig ist (zwei Filme "Halloween" 1978 und 2018 bleiben getrennt).
+  // Schnell: nur Titel, die mehrfach vorkommen, werden genau abgeglichen (20.000 Filme kosten sonst auf dem Stick spürbar Zeit).
+  const byNk = new Map(), keep = new Set(), best = new Map(), added = new Map(), qr = it => quality(it.raw || it.name).rank;
+  for (const it of pick) {
+    const nk = nkOf(it);
+    if (!nk) { if (it.tmdb) offer('t' + it.tmdb, it); else { keep.add(it); it._new = it.added; } continue; }
+    const g = byNk.get(nk);
+    if (g === undefined) byNk.set(nk, it); else if (Array.isArray(g)) g.push(it); else byNk.set(nk, [g, it]);
   }
-  const keep = new Set(best.values());
-  const out = items.filter(it => keep.has(it));
+  byNk.forEach((g, nk) => {
+    if (!Array.isArray(g)) { if (g.tmdb) offer('t' + g.tmdb, g); else { keep.add(g); g._new = g.added; } return; }
+    const ys = g.map(it => it.year || (PAREN_YEAR.exec(it.name) || [])[1] || ''), keys = [], alias = {}, gYear = {};
+    const link = (a, k) => { const o = alias[a]; alias[a] = o === undefined || o === k ? k : null; };   // null = mehrdeutig
+    // 1. mit TMDB-Nummer, 2. mit Jahr, 3. ohne beides
+    for (let pass = 0; pass < 3; pass++) {
+      g.forEach((it, i) => {
+        const y = ys[i], t = !!it.tmdb;
+        if (pass === 0 ? !t : pass === 1 ? t || !y : t || y) return;
+        let k;
+        if (t) k = 't' + it.tmdb;
+        else if (y) { k = alias['|' + y]; if (!k) { const a = alias['']; k = a && !gYear[a] ? a : nk + '|' + y; } }
+        else k = alias[''] || nk + '|';
+        keys[i] = k;
+        if (y && !gYear[k]) gYear[k] = y;
+        if (y) link('|' + y, k);
+        link('', k);
+      });
+    }
+    g.forEach((it, i) => offer(keys[i], it));
+  });
+  function offer(k, it) {
+    const cur = best.get(k);
+    if (!(added.get(k) >= it.added)) added.set(k, it.added);
+    // bevorzugte Sprache zuerst, dann mit Bild, dann die beste Auflösung
+    if (!cur || langRank(it.lang) < langRank(cur.lang) || (langRank(it.lang) === langRank(cur.lang) &&
+        ((!!it.img !== !!cur.img) ? !!it.img : qr(it) > qr(cur)))) best.set(k, it);
+  }
+  // „Neu“ gilt das Werk, sobald eine Fassung neu ist (z. B. die Kopie in der Anbieter-Kategorie „Neu“)
+  best.forEach((it, k) => { it._new = added.get(k) || 0; keep.add(it); });
+  const out = keep.size === items.length ? items : pick.filter(it => keep.has(it));
   suggMemo.src = items; suggMemo.langs = lk; suggMemo.out = out;
   return out;
 }
@@ -1434,6 +1508,45 @@ function mix(a, b) {
   const out = [];
   for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) out.push(a[i]); if (b[i]) out.push(b[i]); }
   return out;
+}
+// Wie bei Netflix kein Titel doppelt: Was weiter oben schon zu sehen ist, fällt aus Vorschlagsreihen (fresh) heraus
+// und rückt in Kategorie-Reihen der Startseite (cat) nach hinten; besteht eine solche Reihe vorne fast nur
+// aus schon Gezeigtem (z. B. die Anbieter-Kategorie „Neu“ unter „Neu bei Filmen“), entfällt sie.
+const shownKey = it => it.kind === 'resume' ? vodKind(it.e) + ':' + titleKey(it.e.name) : it.kind + ':' + nkOf(it);
+function curate(defs) {
+  const shown = new Set(), out = [], titles = new Set();
+  // gleicher Name wie eine Reihe darüber (Anbieter-Kategorie „Neu hinzugefügt“ unter der eigenen Reihe): als Kategorie kennzeichnen
+  const push = d => { const t = fold(d.title); if (titles.has(t) && !d.fresh) d = Object.assign({}, d, { title: `Kategorie „${d.title}“` }); titles.add(t); out.push(d); };
+  let last = -1;
+  defs.forEach((d, i) => { if (d && (d.fresh || d.cat)) last = i; });
+  defs.forEach((d, i) => {
+    if (!d || !d.items || !d.items.length) return;
+    if (i > last || d.items[0].kind === 'live') { push(d); return; }
+    let row = d;
+    if (d.fresh) {
+      const a = d.items.filter(it => !shown.has(shownKey(it)));
+      if (a.length < 4) return;
+      if (a.length < d.items.length) row = Object.assign({}, d, { items: a });
+    } else if (d.cat) {
+      // nur der vordere Teil zählt (große Kategorien mit Tausenden Titeln nicht ganz durchgehen)
+      const head = d.items.slice(0, ROW_MAX * 3), a = [], b = [], own = new Set();
+      head.forEach(it => { const k = shownKey(it); (shown.has(k) || own.has(k) ? b : a).push(it); own.add(k); });
+      if (a.length < Math.min(ROW_MAX, d.items.length) / 2) return;
+      if (b.length) row = Object.assign({}, d, { items: a.concat(b, d.items.slice(head.length)) });
+    }
+    row.items.slice(0, ROW_MAX).forEach(it => shown.add(shownKey(it)));
+    push(row);
+  });
+  return out;
+}
+// Kategorien für die Startseite: was du oft schaust zuerst, dann die Reihenfolge des Anbieters, Abgelehntes zuletzt.
+// Sehr kleine Kategorien und Erwachsenen-Inhalte erscheinen nicht auf der Startseite.
+const ADULT_RE = /\b(xxx|adult|adults|erotik|erotic|porno?|18\+)/i;
+function homeCats(kind, groups) {
+  const pre = kind + ':';
+  return groups.filter(g => g.items.length >= 5 && !ADULT_RE.test(g.raw || g.title))
+    .map((g, i) => [g, i, prefs.cat[pre + g.items[0].cat] || 0])
+    .sort((a, b) => Math.max(b[2], 0) - Math.max(a[2], 0) || (a[2] < 0) - (b[2] < 0) || a[1] - b[1]).map(x => x[0]);
 }
 const resumeOf = key => resumes()[key];
 
@@ -1520,32 +1633,47 @@ async function render(name, arg) {
 }
 
 /* ---------- Lieblingsverein: nächste Spiele und passende Sender ----------
-   Spielplan von TheSportsDB (frei nutzbar), 6 Stunden zwischengespeichert. */
+   Spielplan von TheSportsDB (frei nutzbar), 6 Stunden zwischengespeichert, nach Spielende früher neu.
+   Die freie Schnittstelle nennt je Verein nur das nächste Heimspiel; Auswärtsspiele kommen über die Spieltage
+   der Wettbewerbe, Spiele ohne Eintrag dort (z. B. Süper Kupa) über die Recherche-Datei broadcast.json. */
 const SPORTS_API = 'https://www.thesportsdb.com/api/v1/json/123/';
 const UEFA = ['4480', '4481', '5071'];            // Champions League, Europa League, Conference League
 const MATCH_LEN = 2.25 * 3600e3;
-const LEAGUE_NAMES = { 'Turkish Super Lig': 'Süper Lig', 'Turkish Cup': 'Türkiye Kupası', 'German Bundesliga': 'Bundesliga' };
+const LEAGUE_NAMES = { 'Turkish Super Lig': 'Süper Lig', 'Turkish Cup': 'Türkiye Kupası', 'Turkish Super Cup': 'Süper Kupa', 'German Bundesliga': 'Bundesliga' };
 let team = store.get('team', cfg ? 'Galatasaray' : '');   // bisherige Nutzer behalten ihren Verein
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const sdb = path => fetch(SPORTS_API + path).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 const stillOn = list => list.filter(m => m.ts + MATCH_LEN + 30 * 60e3 > Date.now());
+// Zeiten von TheSportsDB sind UTC, meist ohne Zeitzonen-Angabe
+const sdbTime = e => {
+  const s = e.strTimestamp || `${e.dateEvent}T${e.strTime || '00:00:00'}`;
+  return Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(s) ? s : s + 'Z');
+};
+const sameTeam = (a, b) => !!fold(a) && fold(a).slice(0, 6) === fold(b).slice(0, 6);
 
-async function loadFixtures() {
-  if (!team) return [];
+async function fetchFixtures() {
   const cached = store.get('fixtures', null);
-  const mine = cached && cached.team === team;
-  if (mine && Date.now() - cached.ts < 6 * 3600e3) return stillOn(cached.list);
+  const mine = cached && cached.team === team && Array.isArray(cached.list), age = mine ? Date.now() - cached.ts : Infinity;
+  // Ist seit dem Laden ein Spiel zu Ende gegangen, neu laden (sonst fehlt das nächste Spiel bis zu 6 Stunden) – höchstens alle 20 Minuten
+  if (age < 6 * 3600e3 && (age < 20 * 60e3 || stillOn(cached.list).length === cached.list.length)) return cached.list;
   let info = store.get('teamInfo', null), failed = false;
-  const found = {};
+  const found = {}, tbd = {};
   try {
-    if (!info || info.q !== team) {
+    if (!info || info.q !== team || !info.cups) {
       const t = ((await sdb('searchteams.php?t=' + enc(team))).teams || []).filter(x => x.strSport === 'Soccer')[0];
       if (!t) { store.set('fixtures', { team, ts: Date.now(), list: [] }); return []; }
-      info = { q: team, id: t.idTeam, name: t.strTeam, league: t.idLeague };
+      // weitere Wettbewerbe des Vereins (Pokal, Supercup); Europapokal wird ohnehin immer geprüft
+      const cups = [2, 3, 4, 5, 6, 7].map(i => t['idLeague' + i]).filter(l => l && l !== t.idLeague && UEFA.indexOf(l) < 0);
+      info = { q: team, id: t.idTeam, name: t.strTeam, league: t.idLeague, cups };
       store.set('teamInfo', info);
     }
-    const take = list => (list || []).forEach(e => { if (e.idHomeTeam === info.id || e.idAwayTeam === info.id) found[e.idEvent] = e; });
-    // Heimspiele aller Wettbewerbe
+    const take = list => (list || []).forEach(e => {
+      if (e.idHomeTeam !== info.id && e.idAwayTeam !== info.id) return;
+      // verschoben, abgesagt oder schon beendet: nicht mehr anzeigen
+      if (/^y/i.test(e.strPostponed || '') || /^(PST|CANC|ABD|AWD|FT|AET|PEN)$/.test(e.strStatus || '')) return;
+      found[e.idEvent] = e;
+    });
+    // nächstes Heimspiel (alle Wettbewerbe)
     try { take((await sdb('eventsnext.php?id=' + info.id)).events); } catch (e) { failed = true; }
     // Liga (aktueller und nächster Spieltag) und Europapokal (aktueller Spieltag), dort stehen auch Auswärtsspiele
     const leagues = [info.league].concat(UEFA.filter(l => l !== info.league));
@@ -1557,20 +1685,59 @@ async function loadFixtures() {
         const rounds = i === 0 ? [+nx.intRound, +nx.intRound + 1] : [+nx.intRound];
         for (const r of rounds) {
           await wait(300);
-          take((await sdb(`eventsround.php?id=${leagues[i]}&r=${r}&s=${enc(nx.strSeason)}`)).events);
+          const ev = (await sdb(`eventsround.php?id=${leagues[i]}&r=${r}&s=${enc(nx.strSeason)}`)).events || [];
+          // Spieltag noch nicht angesetzt: viele Spiele stehen auf derselben Platzhalter-Uhrzeit (mehr als 5 Tage voraus)
+          const same = {};
+          ev.forEach(e => { same[e.strTimestamp] = (same[e.strTimestamp] || 0) + 1; });
+          ev.forEach(e => { if (same[e.strTimestamp] >= 4 && sdbTime(e) - Date.now() > 5 * 864e5) tbd[e.idEvent] = 1; });
+          take(ev);
+        }
+      } catch (e) { failed = true; }
+    }
+    // Pokal: Runden ohne Nummer, daher die Spieltage rund um das nächste Pokalspiel (die freie Schnittstelle liefert je Tag nur wenige Spiele)
+    for (const c of arr(info.cups).slice(0, 2)) {
+      try {
+        await wait(300);
+        const nx = ((await sdb('eventsnextleague.php?id=' + c)).events || [])[0];
+        if (!nx || !nx.dateEvent) continue;
+        take([nx]);
+        const d0 = Date.parse(nx.dateEvent + 'T12:00:00Z');
+        for (let k = 0; k < 3; k++) {
+          await wait(300);
+          take((await sdb(`eventsday.php?d=${new Date(d0 + k * 864e5).toISOString().slice(0, 10)}&l=${c}`)).events);
         }
       } catch (e) { failed = true; }
     }
   } catch (e) { failed = true; }
-  const list = Object.keys(found).map(id => {
-    const e = found[id];
+  const list = stillOn(Object.keys(found).map(id => {
+    const e = found[id], ts = sdbTime(e);
     return { id, home: e.strHomeTeam, away: e.strAwayTeam, hb: e.strHomeTeamBadge, ab: e.strAwayTeamBadge, league: e.strLeague, lid: String(e.idLeague),
-             venue: e.strVenue, isHome: e.idHomeTeam === info.id, ts: Date.parse((e.strTimestamp || `${e.dateEvent}T${e.strTime || '00:00:00'}`) + 'Z') };
-  }).filter(m => isFinite(m.ts)).sort((a, b) => a.ts - b.ts);
-  if (!list.length && failed) return mine ? stillOn(cached.list) : [];
+             venue: e.strVenue, isHome: e.idHomeTeam === info.id, ts, tbd: !!tbd[id] || /^00:00/.test(e.strTime || '') };
+  }).filter(m => isFinite(m.ts)).sort((a, b) => a.ts - b.ts));
+  if (!list.length && failed) return mine ? cached.list : [];
   // nach einem Teilfehler schon in 20 Minuten erneut versuchen
   store.set('fixtures', { team, ts: failed ? Date.now() - 6 * 3600e3 + 20 * 60e3 : Date.now(), list });
-  return stillOn(list);
+  return list;
+}
+
+// Spielplan samt recherchierter Spiele aus broadcast.json (Spiele, die TheSportsDB nicht kennt, und feste Anstoßzeiten)
+async function loadFixtures() {
+  if (!team) return [];
+  let list = [];
+  try { list = (await fetchFixtures()).map(m => Object.assign({}, m)); } catch (e) {}
+  // nur als Ergänzung, wenn der Verein bei TheSportsDB gefunden wurde (sonst ist unklar, ob der Name stimmt)
+  const info = store.get('teamInfo', null);
+  if (!info || info.q !== team) return stillOn(list);
+  const d = await loadBroadcast();
+  arr(d && d.matches).forEach(x => {
+    const ts = Date.parse(x.kickoff);
+    if (!isFinite(ts) || !(sameTeam(x.home, team) || sameTeam(x.away, team))) return;
+    const m = list.filter(f => String(f.id) === String(x.id) || (sameTeam(f.home, x.home) && sameTeam(f.away, x.away) && Math.abs(f.ts - ts) < 36 * 3600e3))[0];
+    if (m) { if (m.tbd) { m.ts = ts; m.tbd = false; } return; }
+    list.push({ id: String(x.id || 'r' + ts), home: x.home, away: x.away, league: x.league || '', lid: String(x.lid || ''), venue: x.venue || '',
+                isHome: sameTeam(x.home, team), ts, tbd: false });
+  });
+  return stillOn(list).sort((a, b) => a.ts - b.ts);
 }
 
 const dayKey = t => new Date(t).toDateString();
@@ -1605,9 +1772,11 @@ const NOT_MATCH_TV = /haber|news|\bgs ?tv\b|\bfb ?tv\b|\bbjk ?tv\b|\bts ?tv\b|ga
 // noch das Programm des Anbieters den Sender nennen.
 function ruleChannels(m) {
   const lg = fold(m.league || '');
-  if (m.lid === '4339' || /super lig|turkish super/.test(lg)) return { ch: ['beIN Sports 1'], only: /bein/, why: 'Süper Lig läuft bei beIN Sports' };
+  // Süper Kupa: Turkuvaz Medya (ATV, A Spor), unverschlüsselt
+  if (/turk.*super ?cup|super ?kupa/.test(lg)) return { ch: ['ATV', 'A Spor'], only: /\batv\b|\ba ?spor\b/, why: 'Süper Kupa läuft bei ATV und A Spor' };
+  if (m.lid === '4339' || /super lig/.test(lg)) return { ch: ['beIN Sports 1'], only: /bein/, why: 'Süper Lig läuft bei beIN Sports' };
   if (UEFA.indexOf(m.lid) >= 0 && m.ts < Date.parse('2027-07-01')) return { ch: ['TRT 1'], only: /trt|tabii/, why: 'Europapokal läuft diese Saison bei TRT' };
-  if (/turk.*cup|kupa/.test(lg) && !/super/.test(lg)) return { ch: ['ATV', 'A Spor'], only: /\batv\b|a ?spor\b|\ba ?2\b/, why: 'Pokal läuft bei ATV oder A Spor, je nach Spiel' };
+  if (/turk.*cup|kupa/.test(lg) && !/super/.test(lg)) return { ch: ['ATV', 'A Spor'], only: /\batv\b|\ba ?spor\b|\ba ?2\b/, why: 'Pokal läuft bei ATV oder A Spor, je nach Spiel' };
   return null;
 }
 async function matchChannels(m, live, all) {
@@ -1687,30 +1856,67 @@ async function matchChannels(m, live, all) {
 }
 
 // Schlanke Reihe auf der Startseite und bei Live TV: nächstes Spiel in einer Zeile, darunter die Sender
+let matchNext = null;   // nächstes Spiel und bester Sender, für die Erinnerung kurz vor dem Anpfiff
+const untilTxt = ms => {
+  const min = Math.max(1, Math.round(ms / 60e3));
+  return min < 60 ? `in ${min} Min.` : `in ${Math.floor(min / 60)} Std.${min % 60 ? ' ' + (min % 60) + ' Min.' : ''}`;
+};
 function matchBox(live, all) {
   const box = el('div');
   if (!team) return box;
   loadFixtures().then(list => {
     const m = list[0];
-    if (!m) return;
-    matchChannels(m, live, all || live).then(res => {
+    if (!m) { matchBest.clear(); matchNext = null; return; }
+    return matchChannels(m, live, all || live).then(res => {
       const items = res.best.slice(0, 24);
       matchBest.clear(); res.best.forEach(x => matchBest.add(String(x.id)));
+      // Ersatzsender bei Störung nur rund um das Spiel (danach zeigen diese Sender wieder anderes)
+      matchBest.from = m.ts - 3600e3; matchBest.until = m.ts + MATCH_LEN + 30 * 60e3;
+      matchNext = { m, ch: items[0] ? items[0].name : '' };
       const now = Date.now(), day = dayKey(m.ts) === dayKey(now) ? 'Heute' : dayKey(m.ts) === dayKey(now + 864e5) ? 'Morgen' : fmtDay(m.ts);
-      const meta = [leagueName(m.league), `${day}, ${fmtClock(m.ts)} Uhr`, m.venue].filter(Boolean).join(' · ');
+      const meta = [leagueName(m.league), m.tbd ? `${day}, Uhrzeit noch offen` : `${day}, ${fmtClock(m.ts)} Uhr`, m.venue].filter(Boolean).join(' · ');
       const row = items.length ? buildRow({ title: '', items }) : el('section', 'row');
       const h = row.querySelector('h2') || row.appendChild(el('h2'));
       setKids(h);
-      if (now >= m.ts && now <= m.ts + MATCH_LEN) h.append(el('span', 'mlive', 'LIVE'));
-      h.append(el('span', null, `${m.home} – ${m.away}`), el('span', 'mmeta', meta));
+      const badge = el('span', 'mlive', 'LIVE'), when = el('span', 'mmeta mwhen');
+      h.append(badge, el('span', null, `${m.home} – ${m.away}`), el('span', 'mmeta', meta), when);
       if (!items.length) h.append(el('span', 'mmeta', 'Sender noch nicht bekannt – erscheint, sobald das Programm deines Anbieters das Spiel nennt.'));
       else if (res.rule && !res.epg) h.append(el('span', 'mmeta', res.rule.why));
+      else if (res.info && !res.epg && res.info.status !== 'bestätigt') h.append(el('span', 'mmeta', 'Sender laut Presse, noch nicht bestätigt'));
+      // die zwei Spiele danach, nur als Text
+      const later = list.slice(1, 3).map(x => `${x.home} – ${x.away} (${[leagueName(x.league), fmtDay(x.ts) + (x.tbd ? '' : ', ' + fmtClock(x.ts) + ' Uhr')].filter(Boolean).join(', ')})`);
+      if (later.length) h.append(el('span', 'mmeta mnext', 'Danach: ' + later.join(' · ')));
       row.classList.add('match');
       setKids(box, row);
+      // LIVE und "Anpfiff in …" laufend nachführen; nach dem Spiel kommt das nächste
+      const tick = () => {
+        const t = Date.now(), on = !m.tbd && t >= m.ts && t <= m.ts + MATCH_LEN, left = m.ts - t;
+        badge.hidden = !on;
+        when.textContent = !m.tbd && left > 0 && left < 3 * 3600e3 ? 'Anpfiff ' + untilTxt(left) : '';
+        when.hidden = !when.textContent;
+      };
+      tick();
+      const iv = setInterval(() => {
+        if (!box.isConnected) { clearInterval(iv); return; }
+        if (Date.now() > m.ts + MATCH_LEN + 30 * 60e3 && !box.contains(document.activeElement)) { clearInterval(iv); box.replaceWith(matchBox(live, all)); return; }
+        tick();
+      }, 30e3);
     });
-  });
+  }).catch(() => {});
   return box;
 }
+// Erinnerung 10 Minuten vor dem Anpfiff, auch während eines Films (einmal je Spiel)
+setInterval(() => {
+  const n = matchNext, left = n ? n.m.ts - Date.now() : 0;
+  if (!n || n.m.tbd || left <= 0 || left > 10 * 60e3 || store.get('matchRemind', '') === n.m.id) return;
+  store.set('matchRemind', n.m.id);
+  const np = nowPlaying;
+  if (np && np.live && matchBest.has(String(np.it.id))) return;   // das Spiel läuft schon
+  const msg = `Gleich geht's los: ${n.m.home} – ${n.m.away} um ${fmtClock(n.m.ts)} Uhr${n.ch ? ' auf ' + n.ch : ''}.`;
+  if (np) { pnote(msg); return; }
+  toast(msg, true);
+  setTimeout(() => { if ($('#toastText').textContent === msg) $('#toast').hidden = true; }, 15e3);
+}, 60e3);
 
 // Überschrift auf der Startseite: "Filme · Kino Action", ohne Dopplung wie "Serien · Serien"
 const rowTitle = (label, title) => fold(title).includes(fold(label).slice(0, 4)) ? title : `${label} · ${title}`;
@@ -1729,18 +1935,22 @@ const VIEWS = {
     const rows = [resumeRow(), top10Row('movie', sM), top10Row('series', sS),
       { id: 'row-recent', title: 'Zuletzt gesehene Sender', items: recentChannels(L.all, 12) },
       { title: 'Deine Sender', items: topChannels(L.all, 14) },
-      { title: 'Empfohlen für dich', items: mix(recM, recS).slice(0, 40) },
+      { title: 'Empfohlen für dich', items: mix(recM, recS).slice(0, 40), fresh: true },
       favRow(), because,
-      { title: 'Neu bei Filmen', items: newest(sM).slice(0, 60) },
-      { title: 'Neue Serien', items: newest(sS).slice(0, 60) }];
+      { title: 'Neu bei Filmen', items: newest(sM).slice(0, 80), fresh: true },
+      { title: 'Neue Serien', items: newest(sS).slice(0, 80), fresh: true }];
     if (L.groups[0]) rows.push({ title: rowTitle('Live TV', L.groups[0].title), items: L.groups[0].items });
-    for (let i = 0; i < 6; i++) {
-      if (M.groups[i]) rows.push({ title: rowTitle('Filme', M.groups[i].title), items: M.groups[i].items });
-      if (S.groups[i]) rows.push({ title: rowTitle('Serien', S.groups[i].title), items: S.groups[i].items });
+    // Kategorien: was du oft schaust zuerst; Reihen, die nur Gezeigtes wiederholen, fallen weg (höchstens 6 je Art)
+    const mc = homeCats('movie', M.groups), sc = homeCats('series', S.groups);
+    for (let i = 0; i < 10; i++) {
+      if (mc[i]) rows.push({ title: rowTitle('Filme', mc[i].title), items: mc[i].items, cat: 'movie' });
+      if (sc[i]) rows.push({ title: rowTitle('Serien', sc[i].title), items: sc[i].items, cat: 'series' });
       if (L.groups[i + 1] && i < 3) rows.push({ title: rowTitle('Live TV', L.groups[i + 1].title), items: L.groups[i + 1].items });
     }
     checkNewEpisodes(S.items);
-    return { hero: hero(pickHero(recM) || pickHero(sM) || pickHero(sS), true), top: [matchBox(L.items, L.all)], rows };
+    const n = { movie: 0, series: 0 };
+    const out = curate(rows).filter(d => !d.cat || ++n[d.cat] <= 6);
+    return { hero: hero(pickHero(mix(recM, recS)) || pickHero(sM, 'movie') || pickHero(sS, 'series'), true), top: [matchBox(L.items, L.all)], rows: out };
   },
   async live() {
     const L = await grouped('live');
@@ -1762,13 +1972,13 @@ const VIEWS = {
   },
   async movie() {
     const M = await grouped('movie'), sM = sugg(M.items), rec = recommend('movie', sM, 40);
-    return { hero: hero(pickHero(rec) || pickHero(sM)), rows: [top10Row('movie', sM), { title: 'Empfohlen für dich', items: rec }, becauseRow('movie', sM),
-             { title: 'Neu hinzugefügt', items: newest(sM).slice(0, 60) }, ...M.groups] };
+    return { hero: hero(pickHero(rec) || pickHero(sM, 'movie')), rows: curate([top10Row('movie', sM), { title: 'Empfohlen für dich', items: rec, fresh: true }, becauseRow('movie', sM),
+             { title: 'Neu hinzugefügt', items: newest(sM).slice(0, 80), fresh: true }, ...M.groups]) };
   },
   async series() {
     const S = await grouped('series'), sS = sugg(S.items), rec = recommend('series', sS, 40);
-    return { hero: hero(pickHero(rec) || pickHero(sS)), rows: [top10Row('series', sS), { title: 'Empfohlen für dich', items: rec }, becauseRow('series', sS),
-             { title: 'Neu hinzugefügt', items: newest(sS).slice(0, 60) }, ...S.groups] };
+    return { hero: hero(pickHero(rec) || pickHero(sS, 'series')), rows: curate([top10Row('series', sS), { title: 'Empfohlen für dich', items: rec, fresh: true }, becauseRow('series', sS),
+             { title: 'Neu hinzugefügt', items: newest(sS).slice(0, 80), fresh: true }, ...S.groups]) };
   },
   async mylist() {
     const r = resumeRow();
@@ -2273,7 +2483,7 @@ async function moreLikeThis(it) {
   scored.sort((a, b) => b[1] - a[1] || ((parseFloat(b[0].rating) || 0) - (parseFloat(a[0].rating) || 0)) || b[0].added - a[0].added);
   return scored.slice(0, 12).map(x => x[0]);
 }
-let detailsRefresh = null;   // offene Serien-Details nach dem Schauen aktualisieren
+const detailsRefresh = new Set();   // offene Serien-Details nach dem Schauen aktualisieren (auch übereinander geöffnete)
 async function showDetails(it) {
   const prev = document.activeElement;
   const wrap = el('div', 'modal-wrap'), m = el('div', 'modal');
@@ -2343,14 +2553,14 @@ async function showDetails(it) {
     if (it.kind === 'movie') {
       // angefangener Film: „Fortsetzen“ mit Restzeit; nach dem Schauen (Player zu) neu zeichnen
       const paintMovie = () => {
-        if (!m.isConnected) { if (detailsRefresh === paintMovie) detailsRefresh = null; return; }
+        if (!m.isConnected) { detailsRefresh.delete(paintMovie); return; }
         const r = resumeOf('m' + it.id), going = !!(r && r.t > 10 && r.d > 1);
         play.textContent = going ? '▶  Fortsetzen' : '▶  Abspielen';
         setRestart(going ? () => playMovie(it, true) : null);
         showHint(going ? r : null, going ? (r.d > 60 ? leftMin(r) : 'Angefangen') : '');
       };
       paintMovie();
-      detailsRefresh = paintMovie;
+      detailsRefresh.add(paintMovie);
       const d = await getVodInfo(it.id), i = d.info || {};
       if (d.movie_data && d.movie_data.container_extension) it.ext = d.movie_data.container_extension;
       if (i.genre) it.genre = i.genre;
@@ -2371,7 +2581,7 @@ async function showDetails(it) {
       // Folgenliste und Abspielen-Knopf zeigen den Stand; nach dem Schauen (Player zu) neu zeichnen
       // keep: nach dem Markieren dieselbe Staffel zeigen und die Auswahl an derselben Stelle lassen
       const paint = keep => {
-        if (!eps.isConnected) { if (detailsRefresh === paint) detailsRefresh = null; return; }
+        if (!eps.isConnected) { detailsRefresh.delete(paint); return; }
         const hadFocus = eps.contains(document.activeElement);
         renderEpisodes(eps, it, d, seasons, keep, paint);
         const kf = keep && keep.focus && eps.querySelector(keep.focus);
@@ -2389,7 +2599,7 @@ async function showDetails(it) {
           (c.r ? ' · ' + (c.r.d > 60 ? leftMin(c.r) : 'angefangen') : c.fresh ? ' · neue Folge' : ' · nächste Folge'));
       };
       paint();
-      detailsRefresh = paint;
+      detailsRefresh.add(paint);
     }
   } catch (e) {
     setKids(eps);
@@ -2741,7 +2951,7 @@ function closePlayer() {
   document.body.style.overflow = document.querySelector('.modal-wrap') ? 'hidden' : '';
   refreshResumeRow();
   refreshRecentRow();
-  if (detailsRefresh) detailsRefresh();
+  detailsRefresh.forEach(f => f());
 }
 
 // Wiedergabe beenden, damit der Anbieter die Verbindung freigibt (meist nur 1 erlaubt)
@@ -2942,7 +3152,7 @@ function failover(msg) {
     if (nowPlaying !== np) return;
     const key = chanKey(np.it.name);
     let cand = byQuality(capVariants(all.filter(x => chanKey(x.name) === key))).filter(x => !tried.has(String(x.id)));
-    if (!cand.length && matchBest.has(String(np.it.id))) cand = byQuality(all.filter(x => matchBest.has(String(x.id)) && !tried.has(String(x.id))));
+    if (!cand.length && matchBest.has(String(np.it.id)) && Date.now() >= (matchBest.from || 0) && Date.now() <= (matchBest.until || 0)) cand = byQuality(all.filter(x => matchBest.has(String(x.id)) && !tried.has(String(x.id))));
     const next = cand[0];
     if (!next) { window.__player.error(msg + ' Kein gleichwertiger Ersatzsender gefunden.'); return; }
     tried.add(String(next.id));
@@ -3520,7 +3730,7 @@ $('#avatar').onclick = e => {
 $('#mPrefs').onclick = () => {
   $('#menu').hidden = true;
   if (!confirm('Gemerkte Sender und Vorlieben löschen? Die Empfehlungen beginnen dann von vorn.')) return;
-  prefs = { chan: {}, cat: {}, seen: {}, last: {}, genre: {} };
+  prefs = { chan: {}, cat: {}, seen: {}, last: {}, genre: {}, seenW: {}, noW: prefs.noW || {} };   // 👎 bleibt wie die Bewertungen
   savePrefs();
   toast('Empfehlungen zurückgesetzt.');
   render(current, currentArg);
@@ -3598,7 +3808,9 @@ $('#teamCheck').onclick = async () => {
   $('#teamRes').textContent = 'Suche ...';
   try {
     const r = ((await sdb('searchteams.php?t=' + enc(t))).teams || []).filter(x => x.strSport === 'Soccer');
-    $('#teamRes').textContent = r.length ? `Gefunden: ${r[0].strTeam} (${r[0].strLeague}, ${r[0].strCountry})`
+    // alle Wettbewerbe des Vereins nennen, damit klar ist, welche Spiele erscheinen
+    const comps = r.length ? [1, 2, 3, 4, 5, 6, 7].map(i => r[0]['strLeague' + (i > 1 ? i : '')]).filter(Boolean).map(leagueName) : [];
+    $('#teamRes').textContent = r.length ? `Gefunden: ${r[0].strTeam} (${r[0].strCountry}) · ${comps.join(', ')}`
       : 'Nicht gefunden. Tipp: den Namen international schreiben, z. B. „Bayern Munich“ statt „Bayern München“.';
   } catch (e) { $('#teamRes').textContent = 'Prüfung gerade nicht möglich (keine Verbindung).'; }
 };
