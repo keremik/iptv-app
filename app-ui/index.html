@@ -284,6 +284,8 @@
   .eptools { display: flex; align-items: center; gap: 12px; }
   .no-gap .eptools > * + * { margin-left: 12px; }
   .btn.seasonmark { padding: 8px 16px; font-size: 15px; }
+  .chips.seasons { margin: 0 0 14px; }
+  .chips.seasons .chip { font-size: 16px; padding: 8px 18px; }
   .btn.seasonmark.on { color: #46d369; }
   .ep .wmark { flex: none; width: 38px; height: 38px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
                background: transparent; color: rgba(255,255,255,.35); font-size: 18px; font-weight: 700; cursor: pointer; }
@@ -339,6 +341,9 @@
   .setup-card h3 { margin: 4px 0 2px; font-size: 19px; }
   .setup-card .hint { margin: 0 0 8px; }
   .sgroup { padding-bottom: 6px; border-bottom: 1px solid #2c2c2c; }
+  /* lange Erklärungen: eingeklappt auf eine Zeile, ganz lesbar, sobald die Auswahl in diesem Bereich steht */
+  .setup-card .hint.long { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+  .sgroup:focus-within .hint.long, .sgroup:hover .hint.long { display: block; -webkit-line-clamp: unset; overflow: visible; }
   #acctInfo { white-space: pre-line; font-size: 15px; color: #b3b3b3; }
   #acctInfo.warn { color: #e87c03; }
   .teamrow { display: flex; gap: 10px; }
@@ -475,6 +480,7 @@
     <div class="sgroup" id="acctGroup">
       <h3>Konto</h3>
       <p class="hint" id="acctInfo"></p>
+      <div class="chips"><button type="button" class="chip" id="acctSwitch">Konto wechseln</button></div>
     </div>
     <div class="sgroup">
       <h3>Lieblingsverein</h3>
@@ -832,7 +838,12 @@ const listSig = d => Array.isArray(d) ? d.length + ':' + JSON.stringify(d[0] || 
 const freshNow = new Set();             // in dieser Sitzung schon frisch vom Anbieter geholt (Start: nicht doppelt laden)
 const listSeen = {};                    // Fingerabdruck der zuletzt angezeigten Liste je Abfrage
 function listApi(action) {
-  if (listFresh) return api(action, '', true).then(t => { const d = JSON.parse(t); writeList(action, t); listSeen[action] = listSig(d); return d; });
+  if (listFresh) return api(action, '', true).then(t => {
+    const d = JSON.parse(t);
+    // plötzlich leer (Anbieter überlastet): die gespeicherte Liste behalten statt sie zu löschen
+    if (Array.isArray(d) && !d.length) return readList(action).then(old => old && Array.isArray(old.data) && old.data.length ? old.data : d);
+    writeList(action, t); listSeen[action] = listSig(d); return d;
+  });
   return readList(action).then(hit => {
     if (hit && Array.isArray(hit.data) && hit.data.length) { listSeen[action] = listSig(hit.data); return hit.data; }
     return api(action, '', true).then(t => { const d = JSON.parse(t); writeList(action, t); listSeen[action] = listSig(d); freshNow.add(action); store.set('listsTs', Date.now()); return d; });
@@ -1684,7 +1695,10 @@ async function render(name, arg) {
       const c0 = rows.querySelector('.slider .card');
       if (c0 && c0._it) { document.body.classList.add('browsing'); spotShow(c0._it, c0._rank); }
     }
-    if (!defs.length && !(v.sections || []).some(s => s.items.length))
+    const none = !defs.length && !(v.sections || []).some(s => s.items.length);
+    if (none && !accountProblem(info) && provEmpty(name)) { emptyPage(main, name, arg, token); return; }
+    if (!none) emptyN = 0;
+    if (none)
       rows.append(el('p', 'empty', accountProblem(info) ? accountProblem(info) + ' Ohne aktives Abo liefert der Anbieter keine Sender, Filme und Serien.' : v.empty || 'Hier gibt es noch nichts.'));
     // Fernbedienung: sofort eine sichtbare Auswahl (Abspielen oder erste Kachel), statt erst nach dem ersten Tastendruck
     // (auch wenn die Auswahl verloren ging: Einstellungen geschlossen, Seite neu aufgebaut)
@@ -1697,17 +1711,19 @@ async function render(name, arg) {
     if (token !== viewToken) return;
     main.className = 'plain';
     const net = isNetErr(e);
+    // Wartungsseite des Anbieters (HTML statt Daten): ebenfalls im Hintergrund weiter versuchen
+    const busy = net || /JSON|Unexpected token|Unexpected end/i.test(String((e && e.message) || e || ''));
     const box = el('div', 'empty failbox');
     const again = button('btn play', 'Erneut versuchen', () => render(name, arg));
     const acct = button('btn more', 'Zugangsdaten prüfen', showLogin);
     const btns = el('div', 'failbtns'); btns.append(again, acct);
     box.append(el('h2', null, net ? 'Anbieter nicht erreichbar' : 'Laden fehlgeschlagen'), el('p', null, friendlyErr(e)));
-    if (net) box.append(el('p', 'failauto', 'IPFLIX versucht es im Hintergrund weiter und lädt von selbst, sobald der Anbieter wieder antwortet.'));
+    if (busy) box.append(el('p', 'failauto', 'IPFLIX versucht es im Hintergrund weiter und lädt von selbst, sobald der Anbieter wieder antwortet.'));
     box.append(btns);
     setKids(main, box);
     renderFailed = true;
     again.focus();
-    if (net) failRetry(token);
+    if (busy) failRetry(token);
   }
 }
 // Fehlerseite: im Hintergrund nachsehen, ob der Anbieter wieder antwortet, und dann von selbst neu laden
@@ -1733,6 +1749,45 @@ function failRetry(token) {
   }, failN * 10e3);
 }
 window.addEventListener('online', () => { if (renderFailed && cfg && !$('#main').hidden) render(current, currentArg); });
+
+// Anbieter liefert gar keine Inhalte (kommt kurz nach dem Anmelden oder bei Überlastung vor): nicht einfach
+// "Hier gibt es noch nichts" zeigen, sondern erklären, Knopf zum Neuladen und im Hintergrund selbst nachfragen
+// (15 s, 30 s, 45 s ... höchstens alle 2 Minuten)
+let emptyN = 0, emptyT = 0;
+const EMPTY_VIEWS = { home: ['movie', 'series', 'live'], live: ['live'], movie: ['movie'], series: ['series'] };
+function provEmpty(name) {
+  const ks = EMPTY_VIEWS[name];
+  return !!ks && ks.every(k => !ITEMS[k] || !ITEMS[k].length);
+}
+function reloadLists(name, arg) {
+  clearCache(); listFresh = true;
+  return render(name, arg).then(() => { listFresh = false; }, () => { listFresh = false; });
+}
+function emptyPage(main, name, arg, token) {
+  main.className = 'plain';
+  const box = el('div', 'empty failbox');
+  const again = button('btn play', 'Erneut laden', () => { emptyN = 0; reloadLists(name, arg); });
+  const acct = button('btn more', 'Zugangsdaten prüfen', showLogin);
+  const btns = el('div', 'failbtns'); btns.append(again, acct);
+  box.append(el('h2', null, 'Noch keine Inhalte'),
+    el('p', null, 'Der Anbieter hat keine Sender, Filme oder Serien geliefert. Das kommt kurz nach dem Anmelden oder bei Überlastung vor.'),
+    el('p', 'failauto', 'IPFLIX fragt im Hintergrund weiter nach und lädt von selbst, sobald Inhalte da sind.'), btns);
+  setKids(main, box);
+  const a = document.activeElement;
+  if (!a || a === document.body || !a.isConnected || a.closest('[hidden]') || a === $('#brand')) again.focus();
+  clearTimeout(emptyT);
+  emptyN = Math.min(emptyN + 1, 8);
+  emptyT = setTimeout(function tick() {
+    if (token !== viewToken || !cfg) return;
+    // nicht während Player, Einstellungen oder Fenstern neu laden: später nochmal
+    if (document.hidden || $('#main').hidden || !$('#player').hidden || overlays.length) { emptyT = setTimeout(tick, 15e3); return; }
+    const had = $('#main').contains(document.activeElement);
+    reloadLists(name, arg).then(() => {
+      const f = document.activeElement;
+      if (had && (!f || f === document.body)) { const x = $('#main').querySelector('.hero .btn.play, #rows .card, .failbox .btn'); if (x) x.focus(); }
+    });
+  }, emptyN * 15e3);
+}
 
 /* ---------- Lieblingsverein: nächste Spiele und passende Sender ----------
    Spielplan von TheSportsDB (frei nutzbar), 6 Stunden zwischengespeichert, nach Spielende früher neu.
@@ -2717,24 +2772,37 @@ async function showDetails(it) {
 function renderEpisodes(box, series, d, seasons, keep, repaint) {
   setKids(box);
   if (!seasons.length) { box.append(el('p', 'empty', 'Keine Folgen gefunden.')); return; }
-  const head = el('div', 'ephead'), sel = el('select'), list = el('div'), tools = el('div', 'eptools');
+  const head = el('div', 'ephead'), list = el('div'), tools = el('div', 'eptools');
+  // Staffeln als Knöpfe (links/rechts wählen, die Folgen wechseln gleich mit) statt der Android-Auswahlliste
+  const sbox = el('div', 'chips seasons');
+  let curS = '', switchT = 0;
   head.append(el('h3', null, 'Folgen'));
-  sel.setAttribute('aria-label', 'Staffel');
-  seasons.forEach(s => sel.append(new Option(+s === 0 ? 'Specials' : 'Staffel ' + s, s)));
   // ganze Staffel als gesehen / nicht gesehen markieren
   const sbtn = button('btn more seasonmark', '', () => {
-    const l = seasonEps(d, sel.value), on = !l.every(ep => st.seen[ep.id]);
+    const l = seasonEps(d, curS), on = !l.every(ep => st.seen[ep.id]);
     markWatched(series, d, l, on);
     toast(on ? 'Staffel als gesehen markiert.' : 'Staffel als nicht gesehen markiert.');
-    if (repaint) repaint({ season: sel.value, focus: '.seasonmark' });
+    if (repaint) repaint({ season: curS, focus: '.seasonmark' });
   });
-  if (seasons.length > 1) tools.append(sel);
   tools.append(sbtn);
   head.append(tools);
   const st = seriesState(series, d), res = st.res, curEp = st.cur && st.cur.x.ep;
-  // Staffel vollständig gesehen: Haken in der Auswahl
-  [].forEach.call(sel.options, o => { const l = seasonEps(d, o.value); if (l.length && l.every(ep => st.seen[ep.id])) o.text += ' ✓'; });
+  const pick = s => { clearTimeout(switchT); switchT = 0; if (s !== curS) show(s); };
+  seasons.forEach(s => {
+    const l = seasonEps(d, s), full = l.length && l.every(ep => st.seen[ep.id]);
+    // Staffel vollständig gesehen: Haken am Knopf
+    const b = button('chip season', (+s === 0 ? 'Specials' : 'Staffel ' + s) + (full ? ' ✓' : ''), () => pick(s));
+    b.dataset.s = s;
+    b.setAttribute('aria-label', (+s === 0 ? 'Specials' : 'Staffel ' + s) + (full ? ', gesehen' : ''));
+    // Auswahl bleibt kurz stehen: Folgen dieser Staffel zeigen (schnelles Durchdrücken baut nicht jede Liste)
+    b.addEventListener('focus', () => { clearTimeout(switchT); switchT = setTimeout(() => pick(s), 280); });
+    // runter in die Folgen, bevor die Wartezeit um ist: erst die Staffel wechseln
+    b.addEventListener('keydown', e => { if (switchT && (e.key === 'ArrowDown' || e.key === 'Enter')) pick(s); });
+    sbox.append(b);
+  });
   const show = s => {
+    curS = s;
+    [].forEach.call(sbox.children, b => b.setAttribute('aria-pressed', b.dataset.s === s ? 'true' : 'false'));
     setKids(list);
     const l = seasonEps(d, s), full = l.every(ep => st.seen[ep.id]);
     sbtn.textContent = full ? '✓ Staffel gesehen' : 'Staffel als gesehen markieren';
@@ -2773,11 +2841,11 @@ function renderEpisodes(box, series, d, seasons, keep, repaint) {
     });
   };
   // Staffel der Folge, mit der es weitergeht (nach dem Markieren: dieselbe Staffel wie vorher)
-  sel.value = keep && keep.season && seasons.includes(String(keep.season)) ? String(keep.season)
-    : st.cur && seasons.includes(String(st.cur.x.s)) ? String(st.cur.x.s) : seasons[0];
-  sel.onchange = () => show(sel.value);
-  show(sel.value);
-  box.append(head, list);
+  show(keep && keep.season && seasons.includes(String(keep.season)) ? String(keep.season)
+    : st.cur && seasons.includes(String(st.cur.x.s)) ? String(st.cur.x.s) : seasons[0]);
+  box.append(head);
+  if (seasons.length > 1) box.append(sbox);
+  box.append(list);
 }
 
 /* ---------- Wiedergabe ---------- */
@@ -3752,8 +3820,11 @@ function showApp() {
 
 // forced = Anbieter hat die Zugangsdaten abgelehnt (dann führt Zurück nicht in die App)
 let loginForced = false;
+// aus den Einstellungen geöffnet: Zurück führt wieder dorthin
+let loginFromSetup = false;
 function showLogin(forced) {
   loginForced = forced === true || !cfg;
+  loginFromSetup = false;
   if (TV) spotOff();
   if (!$('#player').hidden || overlays.length) { while (overlays.length) overlays.pop()(); }
   stopPlayback();
@@ -3943,7 +4014,9 @@ function showSetup(firstRun) {
   chipRow('#liteChips', LITE_OPTS, v => v === sLite, v => { sLite = v; });
   chipRow('#afrChips', AFR_OPTS, v => v === sAfr, v => { sAfr = v; });
   syncChips();
-  $('#teamIn').focus();
+  // lange Erklärungen einklappen (nur beim Fernseher: dort ist der Bildschirm sonst voller Text)
+  if (TV) [].forEach.call($('#setup').querySelectorAll('.hint:not([id])'), h => h.classList.toggle('long', h.textContent.replace(/\s+/g, ' ').length > 110));
+  (setupFirst ? $('#teamIn') : $('#acctSwitch')).focus();
 }
 function closeSetup() {
   $('#setup').hidden = true;
@@ -4020,8 +4093,10 @@ function setupBack() {
 }
 function closeLogin() {
   $('#login').hidden = true;
+  if (loginFromSetup) { loginFromSetup = false; showSetup(false); $('#acctSwitch').focus(); return; }
   go('home', null, 'replace');
 }
+$('#acctSwitch').onclick = () => { saveSetup(); showLogin(); loginFromSetup = true; };
 $('#mSetup').onclick = () => showSetup(false);
 // Speicherbedarf anzeigen (App: Zwischenspeicher und gespeicherte Daten)
 const mb = b => (b / 1048576 < 10 ? (b / 1048576).toFixed(1).replace('.', ',') : Math.round(b / 1048576)) + ' MB';
@@ -4043,9 +4118,8 @@ $('#syncTestBtn').onclick = () => { try { window.NativePlayer.syncTest(); } catc
 document.addEventListener('click', e => { if (!e.target.closest('#menu, #avatar')) $('#menu').hidden = true; });
 $('#mSettings').onclick = showLogin;
 $('#mRefresh').onclick = () => {
-  $('#menu').hidden = true; clearCache(); toast('Listen werden neu geladen.');
-  listFresh = true;
-  render(current, currentArg).then(() => { listFresh = false; store.set('listsTs', Date.now()); }, () => { listFresh = false; });
+  $('#menu').hidden = true; toast('Listen werden neu geladen.');
+  reloadLists(current, currentArg).then(() => store.set('listsTs', Date.now()));
 };
 $('#mLogout').onclick = () => {
   if (!confirm('Abmelden und Zugangsdaten auf diesem Gerät löschen?')) return;
@@ -4237,6 +4311,12 @@ function move(dir, rapid) {
     best = lostCard(lastCard) || start;   // Fernseher: zurück in die Reihe, sonst wie ein normaler Schritt
   }
   const a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  // Knopfreihen (Staffeln, Sprachen …): links/rechts der Reihe nach, auch über einen Zeilenumbruch hinweg
+  if (!best && (dir === 'left' || dir === 'right') && cur.parentNode && cur.parentNode.classList && cur.parentNode.classList.contains('chips')) {
+    const sib = [].filter.call(cur.parentNode.children, e => e.tagName === 'BUTTON' && usable(e));
+    const i = sib.indexOf(cur), n = sib[dir === 'left' ? i - 1 : i + 1];
+    if (i >= 0 && n) best = n;
+  }
   // Einstellungen/Anmeldung: hoch/runter immer in die nächste Zeile (sonst wird z. B. "Zwischenspeicher leeren"
   // übersprungen, wenn man von einem weiter rechts liegenden Knopf kommt); dort das Element, das am nächsten liegt
   if (!best && (root.id === 'setup' || root.id === 'login') && (dir === 'up' || dir === 'down')) {
@@ -4274,6 +4354,10 @@ function move(dir, rapid) {
   // aus dem Inhalt hoch ins Menü: auf den aktuellen Reiter (wie bei Netflix), nicht auf das nächstgelegene Element
   // in der Suche: zurück ins Suchfeld (Suchbegriff ändern)
   if (TV && dir === 'up' && best.closest('#nav') && !cur.closest('#nav')) best = (current === 'search' && usable($('#q')) ? $('#q') : $('.links button.on')) || best;
+  // aus den Folgen nach oben: zuerst in die Staffel-Knöpfe (nicht am breiten Folgen-Kasten vorbei nach rechts oben)
+  if (dir === 'up' && cur.closest('.ep') && !best.closest('.ep')) { const sb = cur.closest('.episodes, .modal') && cur.closest('.episodes, .modal').querySelector('.chips.seasons [aria-pressed="true"]'); if (sb && usable(sb)) best = sb; }
+  // in die Staffel-Knöpfe hinein: auf die gezeigte Staffel (sonst wechselt die Liste ungewollt)
+  if (best.closest('.chips.seasons') && !cur.closest('.chips.seasons')) { const sp = best.parentNode.querySelector('[aria-pressed="true"]'); if (sp && usable(sp)) best = sp; }
   // von oben in die Folgenliste: direkt auf die Folge, mit der es weitergeht
   if (dir === 'down' && best.closest('.ep') && !cur.closest('.ep')) { best = best.closest('.ep'); const c = best.parentNode.querySelector('.ep.cur'); if (c && usable(c)) best = c; }
   best.focus({ preventScroll: true });
@@ -4295,6 +4379,9 @@ function move(dir, rapid) {
 const KEYCODES = { 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 13: 'Enter', 27: 'Escape', 8: 'Backspace',
                    461: 'GoBack', 10009: 'GoBack', 33: 'PageUp', 34: 'PageDown', 427: 'ChannelUp', 428: 'ChannelDown' };
 
+// getippt seit der Auswahl des Feldes? (für links/rechts im Textfeld, siehe unten)
+document.addEventListener('focusin', e => { if (e.target && e.target.tagName === 'INPUT') e.target._typed = false; });
+document.addEventListener('input', e => { if (e.target && e.target.tagName === 'INPUT') e.target._typed = true; });
 document.addEventListener('keydown', e => {
   const t = e.target, k = e.key && e.key !== 'Unidentified' ? e.key : (KEYCODES[e.keyCode] || '');
   const typing = t.tagName === 'INPUT';
@@ -4325,7 +4412,9 @@ document.addEventListener('keydown', e => {
   }
   const dir = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }[k];
   if (dir) {
-    if (typing && (dir === 'left' || dir === 'right')) {
+    // Fernseher: solange im Feld nichts getippt wurde (Tastatur zu), führen links/rechts zum Nachbarn statt den
+    // unsichtbaren Textcursor zu verschieben (bei offener Bildschirmtastatur kommen die Pfeile gar nicht hier an)
+    if (typing && (dir === 'left' || dir === 'right') && (!TV || t._typed)) {
       // im Textfeld: erst am Textende (rechts) bzw. -anfang (links) zum nächsten Element springen
       let atStart = true, atEnd = true;
       try { atStart = t.selectionStart === 0 && t.selectionEnd === 0; atEnd = t.selectionStart === t.value.length && t.selectionEnd === t.value.length; } catch (er) {}
