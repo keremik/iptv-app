@@ -951,7 +951,22 @@ class MainActivity : AppCompatActivity() {
       .build()
   }
 
+  // Einrichten mit dem Handy (QR-Code auf der Anmeldeseite), siehe PairServer
+  private val pair = PairServer { text ->
+    main.post { runJs("window.__pair&&__pair(" + org.json.JSONObject.quote(text) + ")") }
+  }
+  private val pairTimeout = Runnable { pair.stop() }
+
   inner class Bridge {
+    // startet die Einrichtungs-Seite im WLAN; liefert {"url":…, "qr":…} oder "" (kein Netz)
+    @JavascriptInterface fun pairStart(): String {
+      return try {
+        val u = pair.start() ?: return ""
+        main.removeCallbacks(pairTimeout); main.postDelayed(pairTimeout, 20 * 60_000L)   // höchstens 20 Minuten
+        org.json.JSONObject().put("url", u).put("qr", PairServer.qrDataUrl(u)).toString()
+      } catch (e: Exception) { "" }
+    }
+    @JavascriptInterface fun pairStop() { main.removeCallbacks(pairTimeout); try { pair.stop() } catch (e: Exception) {} }
     @JavascriptInterface fun langs(csv: String) { main.post { applyLangs(csv) } }
     @JavascriptInterface fun isApp(): Boolean = true
     // Schwaches Geraet? Dann schaltet die Oberflaeche teure Effekte ab und laedt weniger auf einmal.
@@ -1703,6 +1718,7 @@ class MainActivity : AppCompatActivity() {
 
   override fun onDestroy() {
     closeBrowser()
+    try { pair.stop() } catch (e: Exception) {}
     try { probeExec.shutdownNow() } catch (e: Exception) {}   // sonst bleibt bei jedem Neuaufbau ein Thread zurück
     main.removeCallbacksAndMessages(null)
     player?.release(); player = null

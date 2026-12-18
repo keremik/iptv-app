@@ -67,6 +67,11 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 5.0: Einrichten mit dem Handy.** Die Anmeldeseite zeigt einen QR-Code. Mit der Handy-Kamera scannen
+  (Handy im selben WLAN), auf der Seite die ganze Nachricht des Anbieters (Username, Password, Portal URL) oder den
+  M3U-Link einfügen und senden: IPFLIX füllt alles aus und meldet sich selbst an. Die Seite läuft nur, solange die
+  Anmeldung offen ist (höchstens 20 Minuten), nur im eigenen Netz und nur mit dem zufälligen Code aus dem QR-Code.
+  Die ganze Nachricht kann man auch direkt ins erste Feld einfügen. Bei Updates bleibt die Anmeldung ohnehin erhalten.
 - **Neu in 4.9:**
   - **Staffeln als Knöpfe** in den Seriendetails: links/rechts wählt die Staffel, die Folgen wechseln gleich mit
     (keine Android-Auswahlliste mehr). Vollständig gesehene Staffeln haben einen Haken.
