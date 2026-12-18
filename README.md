@@ -67,6 +67,15 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 4.9:**
+  - **Staffeln als Knöpfe** in den Seriendetails: links/rechts wählt die Staffel, die Folgen wechseln gleich mit
+    (keine Android-Auswahlliste mehr). Vollständig gesehene Staffeln haben einen Haken.
+  - **Einstellungen:** „Konto wechseln“ direkt im Bereich „Konto“ (Zurück führt wieder in die Einstellungen).
+    Lange Erklärungen sind auf eine Zeile eingeklappt und klappen auf, sobald die Auswahl in diesem Bereich steht.
+    Knopfreihen (z. B. Sprachen) gehen mit links/rechts auch über den Zeilenumbruch.
+  - **Anbieter liefert keine Inhalte** (kurz nach dem Anmelden, Überlastung): Erklärung mit „Erneut laden“, IPFLIX fragt
+    im Hintergrund selbst weiter nach. „Listen neu laden“ löscht bei einer leeren Antwort nicht mehr die gespeicherten
+    Listen. Auch bei einer Wartungsseite des Anbieters lädt die App von selbst, sobald er wieder antwortet.
 - **Neu in 4.8 (Prüfung durch 10 Agenten):**
   - **Serien:** ✓-Knopf je Folge, „Staffel als gesehen markieren“, Hinweis „Neue Folge“ bei weitergeschauten Serien,
     Specials am Ende, doppelte Folgen entfernt. Filme: „Fortsetzen“ und „↺ Von vorn“, danach „Erneut ansehen“.
