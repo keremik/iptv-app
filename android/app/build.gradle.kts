@@ -23,8 +23,8 @@ android {
     applicationId = "com.ipflix.app"
     minSdk = 21
     targetSdk = 34
-    versionCode = 32
-    versionName = "4.9"
+    versionCode = 33
+    versionName = "5.0"
   }
   buildTypes {
     getByName("release") {
@@ -43,6 +43,7 @@ dependencies {
   implementation("androidx.core:core-ktx:1.13.1")
   implementation("androidx.appcompat:appcompat:1.7.0")
   implementation("androidx.webkit:webkit:1.11.0")
+  implementation("com.google.zxing:core:3.5.3")   // QR-Code: Einrichten mit dem Handy
   implementation("androidx.media3:media3-exoplayer:1.3.1")
   implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
   implementation("androidx.media3:media3-ui:1.3.1")

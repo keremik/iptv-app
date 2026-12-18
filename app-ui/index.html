@@ -336,6 +336,13 @@
   .login-card input { padding: 15px 16px; font-size: 16px; background: #333; border: 0; border-radius: 4px; }
   .login-card input:focus { background: #454545; outline: none; }
   .login-card .hint { color: #8c8c8c; font-size: 13px; line-height: 1.5; margin: 6px 0 0; }
+  /* Einrichten mit dem Handy: QR-Code neben der Anmeldung */
+  #login { flex-wrap: wrap; }
+  .login-card.pair { max-width: 320px; margin-left: 24px; align-items: center; text-align: center; padding: 28px 28px; align-self: flex-start; }
+  .login-card.pair h2 { margin: 0; font-size: 20px; }
+  .login-card.pair img { width: 180px; height: 180px; image-rendering: pixelated; border-radius: 6px; background: #fff; }
+  .login-card.pair p { margin: 0; font-size: 15px; line-height: 1.45; color: #d2d2d2; }
+  .login-card.pair .hint { word-break: break-all; }
   #loginErr { color: #e87c03; font-size: 14px; min-height: 1em; margin: 0; }
   .setup-card { max-width: 760px; }
   .setup-card h3 { margin: 4px 0 2px; font-size: 19px; }
@@ -472,6 +479,13 @@
     <button class="btn red" type="submit">Anmelden</button>
     <p class="hint">Die Zugangsdaten werden nur auf diesem Gerät gespeichert.</p>
   </form>
+  <div class="login-card pair" id="pairBox" hidden>
+    <h2>Mit dem Handy einrichten</h2>
+    <img id="pairQr" alt="QR-Code">
+    <p>Mit der Handy-Kamera scannen (gleiches WLAN), die <b>Nachricht des Anbieters</b> einfügen und senden.
+      IPFLIX meldet sich selbst an.</p>
+    <p class="hint" id="pairUrl"></p>
+  </div>
 </section>
 
 <section id="setup" hidden>
@@ -3811,6 +3825,7 @@ function showApp() {
   // Auswahl lag in Anmeldung/Einstellungen: freigeben, damit die Startseite sie gleich bekommt (sonst bleibt der Fernseher ohne Auswahl)
   const a = document.activeElement;
   if (a && a.closest && a.closest('#login, #setup')) a.blur();
+  pairOff();
   $('#login').hidden = true;
   $('#setup').hidden = true;
   $('#main').hidden = false;
@@ -3822,6 +3837,31 @@ function showApp() {
 let loginForced = false;
 // aus den Einstellungen geöffnet: Zurück führt wieder dorthin
 let loginFromSetup = false;
+// Einrichten mit dem Handy: QR-Code zeigen, solange die Anmeldung offen ist
+function pairOn() {
+  $('#pairBox').hidden = true;
+  if (!APP || !window.NativePlayer.pairStart) return;
+  let r = null;
+  try { r = JSON.parse(window.NativePlayer.pairStart() || 'null'); } catch (e) {}
+  if (!r || !r.url) return;
+  $('#pairQr').src = r.qr; $('#pairUrl').textContent = r.url.replace(/^http:\/\//, '');
+  $('#pairBox').hidden = false;
+}
+function pairOff() {
+  if ($('#pairBox').hidden) return;
+  $('#pairBox').hidden = true;
+  try { window.NativePlayer.pairStop(); } catch (e) {}
+}
+// vom Handy gesendet: Felder füllen und gleich anmelden
+window.__pair = function (text) {
+  if ($('#login').hidden) return;
+  const c = parseCreds(text) || (function () { const p = parseLink(String(text).trim(), '', ''); return p.link && p.user ? p : null; })();
+  if (!c) { $('#loginErr').textContent = 'Vom Handy kam keine erkennbare Adresse mit Benutzername und Passwort. Bitte die ganze Nachricht des Anbieters oder den M3U-Link senden.'; return; }
+  $('#srv').value = c.server; $('#usr').value = c.user; $('#pw').value = c.pass;
+  lastLink = { server: c.server, user: c.user, pass: c.pass };
+  toast('Zugangsdaten vom Handy empfangen.');
+  $('#loginForm').requestSubmit ? $('#loginForm').requestSubmit() : $('#loginForm').dispatchEvent(new Event('submit', { cancelable: true }));
+};
 function showLogin(forced) {
   loginForced = forced === true || !cfg;
   loginFromSetup = false;
@@ -3840,6 +3880,7 @@ function showLogin(forced) {
   $('#prx').value = c.proxy || store.get('xtProxy', '') || DEFAULT_PROXY;
   $('#prxWrap').hidden = !!HP || APP || !DEFAULT_PROXY;
   $('#loginErr').textContent = '';
+  pairOn();
   ($('#srv').value ? $('#usr').value ? $('#pw') : $('#usr') : $('#srv')).focus();
 }
 
@@ -3888,7 +3929,32 @@ function accountLine(i) {
   return parts.join(' · ');
 }
 // Server-Feld: normale Adresse ("server:8080", ohne http:// geht auch) oder kompletter M3U-Link
+// Eingefügte Nachricht des Anbieters erkennen, z. B.
+//   Username: 12AB   Password: xyz   Portal URL: http://server:8080   (auch "：", Benutzername/Passwort, Kullanıcı adı/Şifre)
+// oder ein M3U-Link (get.php?username=…&password=…). Liefert { server, user, pass } oder null.
+function parseCreds(text) {
+  const t = String(text || '').replace(/&amp;/gi, '&').replace(/[：﹕︓]/g, ':').replace(/\r/g, '');
+  const val = re => { const m = re.exec(t); return m ? m[1].trim() : ''; };
+  let user = val(/(?:user\s*name|username|user|benutzer(?:name)?|kullan[ıi]c[ıi](?:\s*ad[ıi])?|login)\s*:\s*([^\s]+)/i);
+  let pass = val(/(?:pass\s*word|password|pass|passwort|kennwort|[şs]ifre|parola)\s*:\s*([^\s]+)/i);
+  let server = val(/(?:portal|server|host|dns|url|adresse)[^:\n]*:\s*(https?:\/\/[^\s<>"]+)/i);
+  // Link mit Zugangsdaten (get.php …): Zeilenumbrüche darin entfernen
+  const lm = /https?:\/\/[^\s<>"]*(?:get\.php|player_api\.php)[^\s<>"]*(?:\s*\n\s*[^\s<>":]+)*/i.exec(t);
+  if (lm) {
+    const p = parseLink(lm[0].replace(/\s+/g, ''), '', '');
+    if (p.link && p.user) { if (!user || !pass) { user = p.user; pass = p.pass; } if (!server) server = p.server; }
+  }
+  if (!server) { const m = /https?:\/\/[^\s<>"]+/i.exec(t); if (m) server = m[0]; }
+  if (!server) return null;
+  try { server = new URL(server.replace(/[).,;]+$/, '')).origin; } catch (e) { return null; }
+  return user && pass ? { server, user, pass } : null;
+}
 function parseLogin(srv, user, pass) {
+  // ganze Nachricht ins erste Feld eingefügt ("Username: …", mehrere Zeilen)
+  if (/\n|(?:user\s*name|password|passwort|benutzer(?:name)?|[şs]ifre)\s*[:：]/i.test(String(srv || ''))) { const c = parseCreds(srv); if (c) return Object.assign(c, { link: true }); }
+  return parseLink(srv, user, pass);
+}
+function parseLink(srv, user, pass) {
   let s = String(srv || '').trim();
   if (s && !/^https?:\/\//i.test(s)) s = 'http://' + s;
   s = s.replace(/&amp;/gi, '&').replace(/\s+/g, '');      // Link aus E-Mail/Webseite: "&amp;" und Zeilenumbrüche
@@ -3987,7 +4053,7 @@ function showSetup(firstRun) {
   if (TV) spotOff();
   while (overlays.length) overlays.pop()();
   stopPlayback();
-  $('#menu').hidden = true; $('#main').hidden = true; $('#login').hidden = true; $('#setup').hidden = false;
+  pairOff(); $('#menu').hidden = true; $('#main').hidden = true; $('#login').hidden = true; $('#setup').hidden = false;
   document.body.classList.add('auth');
   window.scrollTo(0, 0);
   $('#setupTitle').textContent = firstRun ? 'Willkommen! Kurz einrichten' : 'Einstellungen';
@@ -4092,7 +4158,7 @@ function setupBack() {
   closeSetup();
 }
 function closeLogin() {
-  $('#login').hidden = true;
+  pairOff(); $('#login').hidden = true;
   if (loginFromSetup) { loginFromSetup = false; showSetup(false); $('#acctSwitch').focus(); return; }
   go('home', null, 'replace');
 }
