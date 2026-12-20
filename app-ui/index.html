@@ -4100,7 +4100,7 @@ $('#loginForm').onsubmit = async e => {
     $('#loginErr').textContent = '';
     loginForced = false;
     accountWarning(info);
-    if (store.get('acctKey', '') !== acctOf(c)) { if (store.get('acctKey', '')) forgetAccountData(); store.set('acctKey', acctOf(c)); }
+    if (store.get('acctKey', '') !== acctOf(c)) store.set('acctKey', acctOf(c));   // Daten je Konto bleiben erhalten
     store.set('xt', cfg);
     clearCache();
     if (!store.get('setupDone', false)) showSetup(true);
@@ -4111,20 +4111,6 @@ $('#loginForm').onsubmit = async e => {
   } finally { loggingIn = false; }
 };
 let loggingIn = false;
-// Anderes Konto angemeldet: Weiterschauen, Meine Liste, Bewertungen, Serienstand und Prüfwerte des alten Anbieters weg
-// (sie hängen an Stream-Nummern, die beim neuen Anbieter anderen Titeln gehören). Einstellungen bleiben.
-const ACCT_KEYS = ['resume', 'favs', 'watched', 'watchedLegacy', 'seriesLast', 'ratings', 'qstat', 'probe'];
-function forgetAccountData() {
-  ACCT_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
-  for (const k in QSTAT) delete QSTAT[k];
-  for (const k in PROBE) delete PROBE[k];
-  for (const k in posterMemo) delete posterMemo[k];
-  prefs = { chan: {}, cat: {}, seen: {}, last: {}, genre: {}, seenW: {}, noW: {}, decayTs: Date.now() };
-  savePrefs();
-  resumeEdit = false;
-  clearCache(); clearListCache();
-}
-
 $('#avatar').onclick = e => {
   e.stopPropagation();
   const m = $('#menu');
