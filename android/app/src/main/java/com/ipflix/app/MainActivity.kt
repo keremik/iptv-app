@@ -614,7 +614,13 @@ class MainActivity : AppCompatActivity() {
     n != null && (cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
   } catch (e: Exception) { true }
 
+  // Aktueller Statustext (Verbindung, „Schaust du noch?“ …). Ein Hinweis mit Ablaufzeit legt sich nur darüber
+  // und stellt danach den vorherigen Status wieder her, sofern er nicht inzwischen ersetzt wurde.
+  private var statusText: String? = null
+  private var noticeText: String? = null
+  private var statusBeforeNotice: String? = null
   private fun showStatus(t: String?) {
+    statusText = t
     if (t == null) statusView.visibility = View.GONE
     else { statusView.text = t; statusView.visibility = View.VISIBLE }
   }
@@ -1179,8 +1185,19 @@ class MainActivity : AppCompatActivity() {
     val n = digits; digits = ""
     if (n.isNotEmpty()) runJs("window.__player&&__player.num&&__player.num($n)")
   }
-  private val noticeOff = Runnable { showStatus(null) }
-  private fun notice(t: String, ms: Long = 4000) { if (stillAsk) return; showStatus(t); main.removeCallbacks(noticeOff); main.postDelayed(noticeOff, ms) }
+  // Ablauf eines Hinweises: den vorherigen Status (z. B. „Verbindung wird wiederhergestellt …“) wieder zeigen,
+  // aber nur, wenn der Hinweis noch angezeigt wird (sonst hat ein neuerer Status ihn ersetzt).
+  private val noticeOff = Runnable {
+    val n = noticeText
+    noticeText = null
+    if (n != null && statusText == n) showStatus(statusBeforeNotice)
+  }
+  private fun notice(t: String, ms: Long = 4000) {
+    if (stillAsk) return
+    if (noticeText == null) statusBeforeNotice = statusText   // beim ersten Hinweis den Status davor merken
+    noticeText = t
+    showStatus(t); main.removeCallbacks(noticeOff); main.postDelayed(noticeOff, ms)
+  }
 
   // ---------- Untertitel / Tonspur ----------
   private fun langName(code: String?): String {
@@ -1347,6 +1364,7 @@ class MainActivity : AppCompatActivity() {
   }
   private fun hidePlayer() {
     main.removeCallbacks(stillTick); stillAsk = false
+    main.removeCallbacks(noticeOff); noticeText = null; statusBeforeNotice = null
     main.removeCallbacks(bgRelease); bgStopped = false
     reportQuality(true)
     endSyncTest()
@@ -1356,6 +1374,8 @@ class MainActivity : AppCompatActivity() {
     playToken++
     main.removeCallbacks(endSkip); endSkip.run()
     hideChannels(); hideTracks(); nextView.visibility = View.GONE; nextLabel = ""; main.removeCallbacks(nextTick)
+    // eingetippte Sendernummer nicht nach dem Schließen noch umsetzen (sonst startet ein Sender ohne Player)
+    main.removeCallbacks(digitGo); digits = ""
     introView.visibility = View.GONE; introE = 0
     retryTask?.let { main.removeCallbacks(it) }; retryTask = null
     main.removeCallbacks(watchdog); showStatus(null)
@@ -1489,6 +1509,16 @@ class MainActivity : AppCompatActivity() {
       val skipping = skipActive && !isLive && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
       val inButtons = ctrl && f != null && f !== playerView && !skipping     // Nutzer bewegt sich in den Knöpfen (z. B. Zahnrad für Tonspur)
       val first = down && event.repeatCount == 0
+      // Wiedergabe-Tasten (Play/Pause der Fernbedienung) wirken immer: auch bei offener Senderliste oder Tonspur-Menü
+      // und wenn ein Knopf der Leiste ausgewählt ist (vorher ging die Taste dort ins Leere)
+      if (k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+        if (first && p != null) {
+          val playing = p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)
+          if (k == KeyEvent.KEYCODE_MEDIA_PLAY || (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && !playing)) p.play() else p.pause()
+          if (trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) playerView.showController()
+        }
+        return true
+      }
       // "Nächste Folge" / "Intro überspringen" sichtbar: OK gilt diesem Knopf, auch wenn die Leiste gerade
       // eingeblendet ist (außer man hat dort bewusst einen anderen Knopf als Play/Pause gewählt)
       val okKey0 = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
@@ -1521,6 +1551,8 @@ class MainActivity : AppCompatActivity() {
         bumpChanTimer()
         return super.dispatchKeyEvent(event)
       }
+      // Menütaste: Zahnrad-Menü (Tonspur, Tempo, Schlaf-Timer), wie der Zahnrad-Knopf
+      if (k == KeyEvent.KEYCODE_MENU) { if (first && p != null) showTracks(C.TRACK_TYPE_AUDIO); return true }
       // Sendernummer eintippen (Fernbedienungen mit Zifferntasten)
       if (isLive && k >= KeyEvent.KEYCODE_0 && k <= KeyEvent.KEYCODE_9) {
         if (first && digits.length < 4) {
@@ -1550,7 +1582,8 @@ class MainActivity : AppCompatActivity() {
       }
       // In den Knöpfen: Android selbst die Auswahl bewegen lassen (links/rechts/hoch/runter zwischen Knöpfen,
       // Zeitbalken und Zahnrad). Vorher wurde jede Taste hier "verschluckt", dadurch blieb die Auswahl hängen.
-      if (inButtons && f != null) {
+      // (Spul-Tasten gehören immer zum Überspringen unten, auch wenn ein Knopf ausgewählt ist)
+      if (inButtons && f != null && k != KeyEvent.KEYCODE_MEDIA_FAST_FORWARD && k != KeyEvent.KEYCODE_MEDIA_REWIND) {
         // Der Player fängt Pfeiltasten ab, solange seine Leiste noch einblendet (bei laufendem Film ständig).
         // Deshalb bewegt die App die Auswahl selbst: zwischen Knöpfen, Zeitbalken und Zahnrad.
         val dir = when (k) {
@@ -1584,7 +1617,7 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
       }
       val isOk = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-                 k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_SPACE
+                 k == KeyEvent.KEYCODE_SPACE
       when (k) {
         KeyEvent.KEYCODE_DPAD_UP -> {
           if (first) { if (isLive && !ctrl) runJs("window.__player&&__player.switch&&__player.switch(1)") else playerView.showController() }
@@ -1610,18 +1643,21 @@ class MainActivity : AppCompatActivity() {
           }
           return true
         }
-        KeyEvent.KEYCODE_MEDIA_PLAY -> { if (first) { p?.play(); playerView.showController() }; return true }
-        KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (first) { p?.pause(); playerView.showController() }; return true }
       }
       if (isOk) {
         // OK: Live = Senderliste öffnen; Filme = Pause/Weiter
         if (first && p != null) {
-          if (isLive && !ctrl && k != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { swallowOkUp = true; showChannels() }
+          if (isLive && !ctrl) { swallowOkUp = true; showChannels() }
           else { if (p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)) p.pause() else p.play(); playerView.showController() }
         }
         return true
       }
       playerView.dispatchKeyEvent(event)
+      return true
+    }
+    // Menütaste: Konto-Menü der Oberfläche (wie das Profil-Symbol)
+    if (k == KeyEvent.KEYCODE_MENU) {
+      if (down && event.repeatCount == 0) runJs("window.__menuKey&&window.__menuKey()")
       return true
     }
     if (k == KeyEvent.KEYCODE_BACK) {
