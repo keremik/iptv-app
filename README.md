@@ -67,6 +67,12 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 5.2: Seitenleiste und Bedienung.**
+  - Das Menü liegt als schmale Symbolleiste links (Start, Live TV, Filme, Serien, Suche, Sprache, Konto). Im Fokus klappt sie auf und zeigt die Namen. Rechts geht es zurück in den Inhalt.
+  - Die Tasten wurden überarbeitet: Menü-Taste öffnet das Konto- bzw. Zahnradmenü, Zurück und Escape gehen auf Unterseiten eine Ebene zurück, Medientasten (Pause, Spulen) funktionieren auch bei geöffneten Panels.
+  - Die Suche: Hoch aus den Treffern führt zurück zur Suche in der Seitenleiste; eine einzelne Buchstabe-Suche zeigt die letzten Suchbegriffe.
+  - Der Player merkt sich den Sender, auch nach dem Schließen („Vorheriger Sender“); ohne Dauer wird der Fortschritt trotzdem gespeichert; EPG-Einträge ohne Startzeit werden ausgeblendet.
+  - **Konto wechseln:** Weiterschauen, Meine Liste, Bewertungen und Einstellungen bleiben beim Anmelden an einem anderen Konto erhalten.
 - **Neu in 5.0: Einrichten mit dem Handy.** Die Anmeldeseite zeigt einen QR-Code. Mit der Handy-Kamera scannen
   (Handy im selben WLAN), auf der Seite die ganze Nachricht des Anbieters (Username, Password, Portal URL) oder den
   M3U-Link einfügen und senden: IPFLIX füllt alles aus und meldet sich selbst an. Die Seite läuft nur, solange die
