@@ -67,6 +67,11 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Kommt mit der nächsten Version: Suche nach Sprache, Genre und Thema.** „Türkische Komödien“, „Kriegsfilm“ oder „ich möchte einen
+  Film gucken, wo es um Autos geht“, getippt oder gesprochen. Die Titelsuche bleibt, wie sie ist; passt ein Wort zu
+  beidem („Krieg“), stehen die Titel zuerst und das Thema gibt es als Knopf. Serien erkennt die App am Genre des Anbieters,
+  Filme mit TMDB-Schlüssel (Genre, Schlagwörter, Ursprungssprache), sonst nur über den Namen der Kategorie.
+  In der Seitenleiste steht „IPFLIX“ immer ausgeschrieben.
 - **Neu in 5.3: Update aus der App heraus.** IPFLIX schaut beim Start (höchstens alle 6 Stunden), ob es eine neue Version
   gibt, und zeigt „Update verfügbar“, aber nie während der Wiedergabe. OK lädt und prüft die Datei (Prüfsumme, Paket,
   Signaturschlüssel) und öffnet den Android-Installer; Anmeldung, Verlauf und Meine Liste bleiben. „Später“ blendet den

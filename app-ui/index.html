@@ -467,10 +467,9 @@
     .tv nav .ic { display: block; flex: none; }
 
     /* Marke: kurz "IP", ausgeklappt "IPFLIX" */
-    .tv nav .brand { display: flex; align-items: center; justify-content: center; width: 100%; height: 60px; margin: 0; padding: 0; font-size: 22px; letter-spacing: 1px; }
-    .tv nav .brand .bl { display: none; }
-    .tv nav:focus-within .brand { justify-content: flex-start; padding-left: 35px; }
-    .tv nav:focus-within .brand .bl { display: inline; }
+    .tv nav .brand { display: flex; align-items: center; justify-content: center; width: 100%; height: 60px; margin: 0; padding: 0; font-size: 20px; letter-spacing: .5px; }
+    /* „IPFLIX“ steht immer ausgeschrieben da und bleibt beim Aufklappen an derselben Stelle */
+    .tv nav .brand { max-width: var(--rail); }
 
     /* Reiter: Symbol mittig, ausgeklappt mit Namen; Symbole liegen in allen Zuständen am selben Platz */
     .tv nav .links { display: flex; flex-direction: column; flex: none; min-width: 0; gap: 0; }
@@ -507,7 +506,7 @@
 <body class="auth">
 
 <nav id="nav">
-  <button class="brand" id="brand" data-view="home" aria-label="IPFLIX, Startseite"><span class="bs">IP</span><span class="bl">FLIX</span></button>
+  <button class="brand" id="brand" data-view="home" aria-label="IPFLIX, Startseite">IPFLIX</button>
   <div class="links">
     <button data-view="home" aria-label="Startseite"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3.5 21 11"/><path d="M5.5 9.5V20h4.5v-5.5h4V20h4.5V9.5"/></svg><span class="lb">Startseite</span></button>
     <button data-view="live" aria-label="Live TV"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.2 5.2a9.5 9.5 0 0 0 0 13.6M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg><span class="lb">Live TV</span></button>
@@ -518,7 +517,7 @@
   <div class="tools">
     <div class="searchbox">
       <button class="iconbtn" id="searchBtn" aria-label="Suchen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><span class="lb">Suche</span></button>
-      <input id="q" type="search" placeholder="Titel, Sender" autocomplete="off" aria-label="Suche" tabindex="-1">
+      <input id="q" type="search" placeholder="Titel, Sender, Genre" autocomplete="off" aria-label="Suche" tabindex="-1">
     </div>
     <button class="iconbtn" id="micBtn" aria-label="Sprachsuche" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="lb">Sprachsuche</span></button>
     <button class="avatar" id="avatar" aria-label="Konto und Einstellungen" data-label="Konto/Einstellungen"></button>
@@ -608,9 +607,9 @@
       <div class="chips"><button type="button" class="chip" id="updBtn">Nach Update suchen</button></div>
     </div>
     <div class="sgroup" id="tmdbGroup">
-      <h3>Top 10 und fehlende Poster (TMDB)</h3>
-      <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB zeigt die Startseite „Top 10 der letzten Woche“, und Titel ohne Bild
-        bekommen ihr Poster. So bekommst du ihn: themoviedb.org → Konto anlegen → Einstellungen → API → Schlüssel anfordern
+      <h3>Top 10, Genre-Suche und fehlende Poster (TMDB)</h3>
+      <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB zeigt die Startseite „Top 10 der letzten Woche“, die Suche findet
+        Filme nach Genre und Thema („türkische Komödien“, „Film über Autos“), und Titel ohne Bild bekommen ihr Poster. So bekommst du ihn: themoviedb.org → Konto anlegen → Einstellungen → API → Schlüssel anfordern
         (Developer, privater Zweck) → den „API-Schlüssel“ (32 Zeichen) hier eintragen.</p>
       <div class="teamrow"><input id="tmdbIn" placeholder="API-Schlüssel (32 Zeichen)" autocomplete="off" spellcheck="false"><button type="button" class="btn more" id="tmdbCheck">Prüfen</button></div>
       <p id="tmdbRes" class="hint"></p>
@@ -804,7 +803,7 @@ const store = {
     const s = JSON.stringify(v);
     try { localStorage.setItem(k, s); } catch (e) {
       // Speicher voll: neu ermittelbare Zwischenspeicher (Logos, Senderprüfung, Top 10, Spielplan) opfern, dann noch einmal
-      try { ['logoMemo', 'probe', 'top10', 'fixtures', 'teamInfo'].forEach(x => { if (x !== k) localStorage.removeItem(x); }); localStorage.setItem(k, s); } catch (e2) {}
+      try { ['logoMemo', 'probe', 'top10', 'topics', 'fixtures', 'teamInfo'].forEach(x => { if (x !== k) localStorage.removeItem(x); }); localStorage.setItem(k, s); } catch (e2) {}
     }
   },
 };
@@ -1063,7 +1062,7 @@ function norm(k, x) {
                              archive: +x.tv_archive === 1 ? (+x.tv_archive_duration || 1) : 0 };
   const p = pretty(raw);
   if (k === 'movie') return { kind: 'movie', id: x.stream_id, name: p.title, raw, img: x.stream_icon, cat: x.category_id, tmdb: x.tmdb || x.tmdb_id || '',
-    ext: x.container_extension || 'mp4', rating: x.rating, added: +x.added || 0, year: year(x.year || x.releasedate) || p.year };
+    ext: x.container_extension || 'mp4', rating: x.rating, added: +x.added || 0, year: year(x.year || x.releasedate) || p.year, genre: x.genre || undefined, plot: x.plot || undefined };
   return { kind: 'series', id: x.series_id, name: p.title, raw, img: x.cover, cat: x.category_id, tmdb: x.tmdb || x.tmdb_id || '', plot: x.plot, genre: x.genre,
     rating: x.rating, year: year(x.releaseDate || x.release_date) || p.year, backdrop: first(x.backdrop_path), added: +x.last_modified || 0 };
 }
@@ -2267,11 +2266,12 @@ const VIEWS = {
     if (!q) {   // Suchfeld geöffnet, noch nichts getippt: zuletzt Gesuchtes
       const box = el('div', 'recent');
       recentSearches().forEach(t => box.append(button('chip', t, () => { $('#q').value = t; go('search', t, 'replace'); })));
-      return { title: 'Zuletzt gesucht', top: [box], empty: 'Titel oder Sender eintippen.' };
+      return { title: 'Zuletzt gesucht', top: [box], empty: 'Titel oder Sender eintippen. Oder beschreiben, was du sehen willst: „türkische Komödien“, „Kriegsfilm“, „Film über Autos“.' };
     }
     const [m, s, l] = (await settle(['movie', 'series', 'live'].map(k => grouped(k))))
       .map(r => r.status === 'fulfilled' ? r.value : { items: [], groups: [] });
-    return searchResults(q, [['movie', 'Filme', m], ['series', 'Serien', s], ['live', 'Live TV', l]]);
+    const v = searchResults(q, [['movie', 'Filme', m], ['series', 'Serien', s], ['live', 'Live TV', l]]);
+    return withTopic(v, q, m, s);
   },
 };
 
@@ -3182,9 +3182,10 @@ function searchResults(q, kinds) {
   const title = `Ergebnisse für „${q}“`;
   if (!qq.sq) return { title, empty: 'Keine Treffer.' };
   let secs = kinds.map(([k, label, g], o) => Object.assign({ k, title: label, o, g }, searchKind(k, g.items || [], qq)));
+  const topic = parseTopic(q);
   let fuzzy = false;
   const exact = secs.reduce((n, s) => n + s.items.length, 0);
-  if (qq.sq.length >= 4 && exact < 3) {
+  if (qq.sq.length >= 4 && exact < 3 && !topic) {   // „türkische Komödien“ ist kein vertippter Titel
     secs.forEach(s => {
       const f = fuzzyKind(s.k, s.g.items || [], qq), have = new Set(s.items);
       f.items.forEach(it => { if (!have.has(it) && s.items.length < SEARCH_MAX) { s.items.push(it); fuzzy = true; } });
@@ -3201,8 +3202,306 @@ function searchResults(q, kinds) {
     cats.forEach(x => box.append(button('chip', `${x.c.title} · ${x.label}`, () => { saveSearch(q); go('grid', { title: x.c.title, items: x.c.items }); })));
     top.push(box);
   }
-  return { title, top, empty: cats.length ? 'Keine Titel gefunden – passende Kategorien siehe oben.' : 'Keine Treffer.', sections: secs.map(s => ({ title: s.title, items: s.items })) };
+  return { title, top, empty: cats.length ? 'Keine Titel gefunden – passende Kategorien siehe oben.' : 'Keine Treffer.', sections: secs.map(s => ({ title: s.title, items: s.items, best: s.best })), topic };
 }
+/* ---------- Suche nach Sprache, Genre und Thema ----------
+   „türkische Komödien“, „Kriegsfilm“, „ich möchte einen Film gucken, wo es um Autos geht“.
+   Die Titelsuche läuft immer unverändert mit; das hier kommt nur dazu.
+   Woher die App weiß, was ein Film ist: Genre und Beschreibung des Anbieters (haben meist nur Serien),
+   Name der Kategorie, und mit TMDB-Schlüssel die Filmdatenbank (Genres, Schlagwörter, Ursprungssprache).
+   Wörter in Suchschreibweise (skey: „ö“ -> „o“); * am Ende = Wortanfang.
+   m/t: Genre-Nummern bei TMDB für Filme/Serien, kw: englische Schlagwörter bei TMDB. */
+const TOPICS = [
+  { n: 'Komödien', f: 'Komödien', m: 35, t: 35, w: ['komodie*', 'komoedie*', 'comedy', 'comedies', 'comedie*', 'komedi*', 'guldur*', 'lustig*', 'witzig*', 'komisch*'] },
+  { n: 'Action', f: 'Actionfilme', m: 28, t: 10759, w: ['action*', 'aksiyon*'] },
+  { n: 'Abenteuer', f: 'Abenteuerfilme', m: 12, t: 10759, w: ['abenteuer*', 'adventure*', 'macera*'] },
+  { n: 'Krieg', f: 'Kriegsfilme', m: 10752, t: 10768, w: ['krieg', 'kriege', 'kriegs', 'war', 'wars', 'savas*', 'weltkrieg*', 'soldat*', 'militar*', 'antikrieg*'] },
+  { n: 'Horror', f: 'Horrorfilme', m: 27, kw: ['horror'], w: ['horror*', 'korku*', 'grusel*'] },
+  { n: 'Thriller', f: 'Thriller', m: 53, kw: ['thriller'], w: ['thriller*', 'gerilim*', 'psychothriller*'] },
+  { n: 'Krimi', f: 'Krimis', m: 80, t: 80, w: ['krimi', 'krimis', 'kriminal*', 'crime', 'polisiye*', 'suc'] },
+  { n: 'Drama', f: 'Dramen', m: 18, t: 18, w: ['drama*', 'dramen', 'dram'] },
+  { n: 'Liebe', f: 'Liebesfilme', m: 10749, kw: ['romance', 'love'], w: ['liebe', 'liebes', 'romantik', 'romantisch*', 'romance', 'romantic', 'romanze*', 'romantizm', 'ask', 'romantik*'] },
+  { n: 'Science-Fiction', f: 'Science-Fiction-Filme', m: 878, t: 10765, w: ['scifi', 'sciencefiction', 'bilimkurgu', 'zukunft*'] },
+  { n: 'Fantasy', f: 'Fantasyfilme', m: 14, t: 10765, w: ['fantasy*', 'fantastik*', 'fantasie*'] },
+  { n: 'Animation', f: 'Animationsfilme', m: 16, t: 16, w: ['animation*', 'animasyon*', 'zeichentrick*', 'trickfilm*', 'cizgi'] },
+  { n: 'Kinder und Familie', f: 'Familienfilme', m: 10751, t: 10751, w: ['kinder', 'kinderfilm*', 'familie*', 'family', 'aile', 'cocuk*', 'kids'] },
+  { n: 'Dokus', f: 'Dokumentationen', m: 99, t: 99, w: ['doku', 'dokus', 'dokumentar*', 'dokumentation*', 'documentary', 'documentaries', 'belgesel*'] },
+  { n: 'Historisch', f: 'Historienfilme', m: 36, kw: ['historical drama', 'period drama'], w: ['historisch*', 'historie*', 'history', 'historical', 'tarihi', 'tarih', 'geschichtlich*'] },
+  { n: 'Musik', f: 'Musikfilme', m: 10402, kw: ['musical', 'music'], w: ['musik', 'musical*', 'music', 'muzik*', 'muzikal*'] },
+  { n: 'Mystery', f: 'Mysteryfilme', m: 9648, t: 9648, w: ['mystery', 'mysterie*', 'gizem*'] },
+  { n: 'Western', f: 'Western', m: 37, t: 37, w: ['western', 'westernfilm*', 'cowboy*'] },
+  // Themen: bei TMDB Schlagwörter, sonst in Beschreibung, Titel und Kategorie gesucht
+  { n: 'Autos', kw: ['car', 'car race', 'car chase', 'street race', 'street racing', 'auto racing', 'race car', 'race car driver', 'automobile'], w: ['auto', 'autos', 'autorenn*', 'car', 'cars', 'araba*', 'otomobil*', 'rennfahrer*', 'rennwagen', 'sportwagen', 'strassenrennen', 'street racing', 'racing'] },
+  { n: 'Motorräder', kw: ['motorcycle', 'biker'], w: ['motorrad*', 'motorcycle*', 'biker*', 'motosiklet*'] },
+  { n: 'Flugzeuge', kw: ['airplane', 'pilot', 'plane crash', 'fighter pilot'], w: ['flugzeug*', 'airplane*', 'pilot', 'piloten', 'ucak', 'ucaklar', 'flieger', 'fliegen'] },
+  { n: 'Schiffe und Meer', kw: ['ship', 'ocean', 'sea', 'submarine'], w: ['schiff', 'schiffe', 'schiffs*', 'meer', 'ozean*', 'ocean', 'deniz', 'gemi', 'u boot', 'submarine*'] },
+  { n: 'Züge', kw: ['train', 'railway'], w: ['zug', 'zuge', 'zuegen', 'zugen', 'eisenbahn*', 'train', 'trains', 'tren'] },
+  { n: 'Weltraum', kw: ['space', 'outer space', 'astronaut', 'space travel'], w: ['weltraum*', 'weltall', 'space', 'uzay*', 'astronaut*', 'raumschiff*', 'planeten'] },
+  { n: 'Außerirdische', kw: ['alien', 'alien invasion', 'extraterrestrial'], w: ['alien', 'aliens', 'ausserirdisch*', 'uzayli*', 'ufo', 'ufos'] },
+  { n: 'Zombies', kw: ['zombie', 'zombie apocalypse'], w: ['zombie*', 'zombi*', 'untote*'] },
+  { n: 'Vampire', kw: ['vampire'], w: ['vampir*'] },
+  { n: 'Geister', kw: ['ghost', 'haunted house'], w: ['geist', 'geister*', 'ghost*', 'hayalet*', 'spuk*', 'cin', 'cinler'] },
+  { n: 'Superhelden', kw: ['superhero'], w: ['superheld*', 'superhero*', 'super kahraman*', 'comicverfilmung*'] },
+  { n: 'Mafia', kw: ['mafia', 'gangster', 'mobster', 'organized crime'], w: ['mafia*', 'mafya*', 'gangster*', 'mafiosi'] },
+  { n: 'Drogen', kw: ['drugs', 'drug dealer', 'drug cartel'], w: ['drogen*', 'drug', 'drugs', 'uyusturucu*', 'kartell*', 'cartel'] },
+  { n: 'Banküberfall', kw: ['heist', 'bank robbery', 'bank robber'], w: ['bankuberfall*', 'bankraub*', 'raububerfall*', 'uberfall', 'heist*', 'soygun*', 'bankrauber*'] },
+  { n: 'Gefängnis', kw: ['prison', 'prison escape'], w: ['gefangnis*', 'knast', 'prison*', 'hapishane*', 'cezaevi*', 'ausbruch'] },
+  { n: 'Serienmörder', kw: ['serial killer'], w: ['serienmorder*', 'serienkiller*', 'serial killer*', 'seri katil*', 'morder', 'mord'] },
+  { n: 'Agenten und Spione', kw: ['spy', 'secret agent', 'espionage'], w: ['agent', 'agenten', 'spion*', 'spy', 'ajan*', 'geheimagent*', 'geheimdienst*'] },
+  { n: 'Polizei', kw: ['police', 'police officer', 'detective'], w: ['polizei*', 'polizist*', 'police', 'polis', 'detektiv*', 'detective*', 'dedektif*'] },
+  { n: 'Kampfsport', kw: ['martial arts', 'boxing', 'kung fu', 'boxer'], w: ['kampfsport*', 'martial arts', 'boxen', 'boxer*', 'boxing', 'kung fu', 'karate*', 'boks*', 'dovus*'] },
+  { n: 'Fußball', kw: ['football (soccer)'], w: ['fussball*', 'futbol*', 'soccer', 'football'] },
+  { n: 'Sport', kw: ['sports', 'sport'], w: ['sport', 'sports', 'spor', 'basketball*', 'basketbol*'] },
+  { n: 'Tanzen', kw: ['dance', 'dancer', 'dancing'], w: ['tanz', 'tanzen', 'tanzer*', 'dance', 'dans'] },
+  { n: 'Hunde', kw: ['dog'], w: ['hund', 'hunde', 'hunden', 'dog', 'dogs', 'kopek*'] },
+  { n: 'Pferde', kw: ['horse'], w: ['pferd*', 'horse*', 'atlar', 'reiten'] },
+  { n: 'Tiere', kw: ['animals', 'animal', 'talking animal'], w: ['tier', 'tiere', 'tieren', 'animal*', 'hayvan*'] },
+  { n: 'Haie', kw: ['shark', 'shark attack'], w: ['hai', 'haie', 'haien', 'shark*', 'kopekbalig*'] },
+  { n: 'Dinosaurier', kw: ['dinosaur'], w: ['dinosaur*', 'dino', 'dinos', 'dinozor*'] },
+  { n: 'Drachen', kw: ['dragon'], w: ['drache', 'drachen', 'dragon', 'dragons', 'ejderha*'] },
+  { n: 'Roboter', kw: ['robot', 'artificial intelligence (a.i.)', 'android'], w: ['roboter*', 'robot*', 'kunstliche intelligenz', 'yapay zeka'] },
+  { n: 'Zeitreisen', kw: ['time travel', 'time loop'], w: ['zeitreise*', 'zeitschleife*', 'time travel*', 'zaman yolculugu'] },
+  { n: 'Magie', kw: ['magic', 'witch', 'wizard'], w: ['magie', 'magisch*', 'zauber*', 'magic', 'hexe*', 'buyu*', 'sihir*'] },
+  { n: 'Piraten', kw: ['pirate'], w: ['pirat', 'piraten*', 'pirate*', 'korsan*'] },
+  { n: 'Mittelalter und Ritter', kw: ['middle ages (476-1453)', 'medieval', 'knight'], w: ['mittelalter*', 'ritter*', 'medieval', 'orta cag', 'sovalye*'] },
+  { n: 'Wikinger', kw: ['vikings (norsemen)', 'vikings', 'viking', 'norse mythology'], w: ['wikinger*', 'viking*'] },
+  { n: 'Osmanen', kw: ['ottoman empire'], w: ['osmanisch*', 'osmanen', 'osmanli*', 'ottoman*'] },
+  { n: 'Antike', kw: ['ancient rome', 'ancient greece', 'gladiator'], w: ['antike', 'gladiator*', 'gladyator*', 'romer', 'altes rom'] },
+  { n: 'Katastrophen', kw: ['disaster', 'natural disaster', 'disaster movie'], w: ['katastrophe*', 'erdbeben', 'tsunami', 'disaster*', 'felaket*', 'deprem*'] },
+  { n: 'Weltuntergang', kw: ['post-apocalyptic future', 'end of the world', 'apocalypse'], w: ['weltuntergang*', 'apokalyps*', 'endzeit*', 'postapokalyp*', 'kiyamet*'] },
+  { n: 'Überleben', kw: ['survival', 'survival horror'], w: ['uberleben*', 'uberlebenskampf', 'survival', 'hayatta kalma'] },
+  { n: 'Rache', kw: ['revenge'], w: ['rache', 'rachen', 'revenge', 'intikam*'] },
+  { n: 'Schule', kw: ['high school', 'school', 'teacher'], w: ['schule', 'schuler*', 'school', 'okul*', 'lehrer*', 'high school'] },
+  { n: 'Hochzeit', kw: ['wedding'], w: ['hochzeit*', 'wedding*', 'dugun*', 'heirat*'] },
+  { n: 'Weihnachten', kw: ['christmas'], w: ['weihnacht*', 'christmas', 'xmas', 'noel', 'nikolaus'] },
+  { n: 'Halloween', kw: ['halloween'], w: ['halloween*'] },
+  { n: 'Ärzte und Krankenhaus', kw: ['hospital', 'doctor'], w: ['arzt', 'arzte', 'arzten', 'krankenhaus*', 'doktor*', 'hastane*', 'hospital*', 'doctor*'] },
+  { n: 'Anwälte und Gericht', kw: ['lawyer', 'courtroom', 'trial'], w: ['anwalt*', 'anwaelte', 'gericht', 'lawyer*', 'avukat*', 'mahkeme*'] },
+  { n: 'Computer und Hacker', kw: ['hacker', 'computer', 'hacking'], w: ['hacker*', 'computer', 'bilgisayar*', 'hacking'] },
+  { n: 'Glücksspiel', kw: ['gambling', 'casino', 'poker'], w: ['glucksspiel*', 'casino*', 'poker*', 'kumar*', 'kasino*'] },
+  { n: 'Kochen', kw: ['cooking', 'chef', 'restaurant'], w: ['kochen', 'koch', 'koche', 'cooking', 'asci', 'yemek'] },
+  { n: 'Reisen', kw: ['road trip', 'travel'], w: ['reise', 'reisen', 'roadtrip*', 'road trip', 'yolculuk*'] },
+  { n: 'Wahre Geschichten', kw: ['based on true story'], w: ['wahre geschichte*', 'wahren geschichte*', 'wahre begebenheit*', 'wahren begebenheit*', 'true story', 'gercek hikaye*'] },
+  { n: 'Biografien', kw: ['biography'], w: ['biografie*', 'biographie*', 'biography', 'biyografi*', 'biopic*'] },
+  { n: 'Freundschaft', kw: ['friendship', 'best friend'], w: ['freundschaft*', 'friendship', 'arkadaslik*', 'dostluk*'] },
+];
+TOPICS.forEach(t => {
+  t.one = t.w.filter(w => w.indexOf(' ') < 0);
+  t.re = new RegExp(' (?:' + t.w.map(w => w.slice(-1) === '*' ? w.slice(0, -1) : w + '(?= )').join('|') + ')');
+});
+// Ursprungssprache bei TMDB; Sprachen ohne eigene Auswahl in der App nur darüber
+const ORIG = [['de', 'Deutsche', ['deutsch*', 'german', 'alman*']], ['tr', 'Türkische', ['turk', 'turkisch*', 'tuerkisch*', 'turkce', 'turkish', 'yerli']],
+  ['en', 'Englische', ['englisch*', 'english', 'amerikanisch*', 'american', 'hollywood', 'britisch*', 'ingiliz*', 'amerikan']],
+  ['fr', 'Französische', ['franzosisch*', 'french', 'fransiz*']], ['ar', 'Arabische', ['arabisch*', 'arabic', 'arap*']], ['ku', 'Kurdische', ['kurdisch*', 'kurdish', 'kurtce']],
+  ['es', 'Spanische', ['spanisch*', 'spanish', 'ispanyol*']], ['it', 'Italienische', ['italienisch*', 'italian', 'italyan*']], ['pl', 'Polnische', ['polnisch*', 'polish']],
+  ['nl', 'Niederländische', ['niederlandisch*', 'hollandisch*', 'dutch']], ['pt', 'Portugiesische', ['portugiesisch*', 'brasilianisch*']], ['ru', 'Russische', ['russisch*', 'russian', 'rus']],
+  ['al', 'Albanische', ['albanisch*'], 'sq'], ['ko', 'Koreanische', ['koreanisch*', 'korean', 'kore', 'kdrama*']], ['ja', 'Japanische', ['japanisch*', 'japanese', 'japon', 'anime', 'animes']],
+  ['zh', 'Chinesische', ['chinesisch*', 'chinese']], ['hi', 'Indische', ['indisch*', 'indian', 'bollywood*', 'hint']], ['da', 'Dänische', ['danisch*']], ['sv', 'Schwedische', ['schwedisch*']],
+  ['no', 'Norwegische', ['norwegisch*']], ['fa', 'Persische', ['persisch*', 'iranisch*']], ['el', 'Griechische', ['griechisch*']]];
+const T_MOVIE = new Set(['film', 'filme', 'filmen', 'films', 'filmi', 'filmleri', 'filmler', 'movie', 'movies', 'kinofilm', 'kinofilme', 'spielfilm', 'spielfilme']);
+const T_SERIES = new Set(['serie', 'serien', 'series', 'dizi', 'dizisi', 'dizileri', 'diziler']);
+// Wörter, die eine Beschreibung verraten („ich möchte … gucken, wo es um … geht“), und reine Füllwörter
+const T_ASK = new Set(('mochte moechte will wurde gerne gern gucken guck gucke schauen schaue schau sehen ansehen anschauen zeig zeige such suche suchen finde finden wo woruber uber ueber um geht gehts handelt handeln ' +
+  'thema genre about hakkinda ilgili istiyorum izlemek goster gibt vorkommt vorkommen kommt').split(' '));
+const T_FILL = new Set(('ich mir mal bitte wir uns einen ein eine einem einer eines der die das den dem des es sich mit und oder von vom in im am auf aus zu zum zur fur nach so was etwas irgendwas ' +
+  'gute guter guten gutes gut beste besten bester alle aller neue neuen neuer neues schone schonen a an the of with bir ve ile en iyi yeni konusu dem darin drin').split(' '));
+const wHit = (list, w) => list.some(x => x.slice(-1) === '*' ? w.indexOf(x.slice(0, -1)) === 0 : x === w);
+const T_TAIL = /^(.{3,}?)(filme|filmen|film|serien|serie|komodien|komodie|komoedie|dramen|drama|thriller)$/;
+// Suchtext verstehen: { topics, lang, kind, free, clear } oder null (dann ist es nur eine Titelsuche)
+function parseTopic(q) {
+  let key = ' ' + skey(q) + ' ';
+  if (key.length < 5 || key.length > 160) return null;
+  key = key.replace(/ (science|sci) (fiction|fi)/g, ' scifi').replace(/ bilim kurgu/g, ' bilimkurgu').replace(/ scifi(?=(film|serie))/g, ' scifi ');
+  const topics = [], rest = [], add = t => { if (topics.indexOf(t) < 0) topics.push(t); };
+  let lang = null, kind = '', named = false, clear = false;
+  // Themen aus zwei Wörtern zuerst („wahre Geschichte“, „kung fu“)
+  TOPICS.forEach(t => t.w.forEach(w => {
+    if (w.indexOf(' ') < 0) return;
+    const star = w.slice(-1) === '*', re = new RegExp(' ' + (star ? w.slice(0, -1) + '[^ ]*' : w) + '(?= )');
+    if (re.test(key)) { key = key.replace(re, ''); add(t); }
+  }));
+  const word = (w, sub) => {
+    if (T_MOVIE.has(w)) { kind = kind === 'series' ? '' : 'movie'; named = clear = true; return true; }
+    if (T_SERIES.has(w)) { kind = kind === 'movie' ? '' : 'series'; named = clear = true; return true; }
+    const L = ORIG.find(l => wHit(l[2], w));
+    if (L) { lang = L; if (/^anime/.test(w)) add(TOPICS.find(t => t.m === 16)); return true; }
+    const t = TOPICS.find(x => wHit(x.one, w));
+    // „Kriegsfilm“, „Liebeskomödie“, „Actionserie“: zusammengesetzte Wörter in ihre Teile zerlegen
+    const m = !sub && T_TAIL.exec(w);
+    if (m && m[1] !== 'trick' && (word(m[1], true) || word(m[1].replace(/s$/, ''), true))) { word(m[2], true); clear = true; return true; }
+    if (t) { add(t); return true; }
+    return false;
+  };
+  const toks = key.split(' ').filter(Boolean);
+  toks.forEach(w => {
+    if (word(w)) return;
+    if (T_ASK.has(w)) { clear = true; return; }
+    if (!T_FILL.has(w)) rest.push(w);
+  });
+  let free = '';
+  if (rest.length) {
+    // unbekanntes Thema nur bei einer eindeutigen Beschreibung („Film über Bienen“, „wo es um Bienen geht“)
+    if (topics.length || rest.length > 1 || rest[0].length < 4 || !/ (uber|ueber|thema|handelt|about|geht|gehts) /.test(key) || !named && !/ (geht|gehts|handelt|thema) /.test(key)) return null;
+    free = rest[0];
+  }
+  if (!topics.length && !free && !(lang && named)) return null;
+  if (lang) clear = clear || topics.length > 0;
+  if (topics.length > 1) clear = true;
+  return { topics, lang, kind, free, clear };
+}
+// Überschrift: „Türkische Komödien“, „Kriegsfilme“, „Filme über Autos“
+function topicLabel(t, kind) {
+  const noun = kind === 'series' ? 'Serien' : 'Filme', L = t.lang ? t.lang[1] + ' ' : '';
+  const gs = t.topics.filter(x => x.m), th = t.topics.filter(x => !x.m).map(x => x.n).concat(t.free ? ['„' + t.free + '“'] : []);
+  let s = gs.length === 1 && (kind !== 'series' || /^(Komödien|Thriller|Krimis|Dramen|Western|Dokumentationen)$/.test(gs[0].f)) ? L + gs[0].f : gs.length ? `${L}${noun}: ${gs.map(x => x.n).join(' + ')}` : L + noun;
+  if (gs.length === 1 && kind === 'series' && /^(Komödien|Thriller|Krimis|Dramen|Western|Dokumentationen)$/.test(gs[0].f)) s = `Serien: ${s}`;
+  return th.length ? `${s} zum Thema ${th.join(' + ')}` : s;
+}
+// Treffer aus dem, was der Anbieter mitliefert: Genre, Name der Kategorie, bei Themen auch Titel und Beschreibung
+function topicLocal(t, g, L) {
+  const freeRe = t.free ? new RegExp(' ' + t.free.replace(/(en|n|e|s)$/, '')) : null, out = [];
+  const titleOf = new Map();
+  (g.groups || []).forEach(c => c.items.forEach(it => { if (!titleOf.has(it)) titleOf.set(it, c); }));
+  for (const it of g.items || []) {
+    if (L && it.lang !== L) continue;
+    const c = titleOf.get(it);
+    if (c && c._sk === undefined) c._sk = ' ' + skey(c.title) + ' ';
+    const cat = c ? c._sk : '', gen = it.genre ? ' ' + skey(it.genre).replace(/(science|sci) (fiction|fi)/g, 'scifi').replace(/bilim kurgu/g, 'bilimkurgu') + ' ' : '';
+    let txt = null;
+    const text = () => txt === null ? (txt = ' ' + skey(it.name + ' ' + (it.plot || '')) + ' ') : txt;
+    if (t.topics.every(x => x.re.test(gen) || x.re.test(cat) || (!x.m && x.re.test(text()))) && (!freeRe || freeRe.test(text()))) out.push(it);
+  }
+  return out;
+}
+/* TMDB: beliebteste Titel zu Genre, Schlagwort und Ursprungssprache. Je Suche gemerkt (die letzten 8 auch über den Neustart, 7 Tage). */
+const TOPIC_MAX = 8, topicBusy = {};
+const kwMemo = {};
+async function tmdbKeywords(names) {
+  const ids = await Promise.all(names.map(n => kwMemo[n] || (kwMemo[n] = tmdb('search/keyword?query=' + enc(n)).then(r => (r.results || []).filter(x => String(x.name).toLowerCase() === n).map(x => x.id)[0])
+    .catch(e => { delete kwMemo[n]; throw e; }))));
+  return ids.filter(Boolean);
+}
+// Vergleichsname: wie die Suche (ı = i), ohne Leerzeichen; „HIZLI VE ÖFKELİ“ passt so zu „Hızlı ve Öfkeli“
+const topicKey = n => skey(n).replace(/ /g, '');
+async function topicFetch(t, kind, orig, pages) {
+  const tv = kind === 'series', ck = [kind, orig || '', pages, t.topics.map(x => x.n).join('+'), t.free, langs.join()].join('|');
+  const saved = store.get('topics', []) || [], hit = saved.find(x => x.k === ck);
+  if (hit && Date.now() - hit.ts < 7 * 864e5) return hit.l;
+  if (topicBusy[ck]) return topicBusy[ck];
+  return (topicBusy[ck] = (async () => {
+    const genres = [], kws = [];
+    for (const x of t.topics) {
+      const id = tv ? x.t : x.m;
+      if (id) { if (genres.indexOf(id) < 0) genres.push(id); continue; }
+      const ids = await tmdbKeywords(x.kw || []);
+      if (!ids.length) return [];
+      kws.push(ids);
+    }
+    if (t.free) { const ids = await tmdbKeywords([t.free]); if (!ids.length) return []; kws.push(ids); }
+    // mehrere Schlagwort-Themen zugleich: das zweite wird über die Schnittmenge geprüft
+    const run = async kw => {
+      const base = `discover/${tv ? 'tv' : 'movie'}?include_adult=false` + (genres.length ? '&with_genres=' + genres.join() : '') +
+        (kw ? '&with_keywords=' + kw.join('%7C') : '') + (orig ? '&with_original_language=' + orig : '');
+      // Titel in den Sprachen der App: der Anbieter führt Filme meist unter ihrem deutschen oder türkischen Namen
+      const LOC = { de: 'de-DE', tr: 'tr-TR', en: 'en-US', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', pl: 'pl-PL', nl: 'nl-NL', pt: 'pt-PT', ru: 'ru-RU', ar: 'ar-SA' };
+      const lgs = (langs.length ? langs : ['de']).filter(l => LOC[l]).slice(0, 2);
+      const map = new Map(), take = r => (r.results || []).forEach(x => {
+        const e = map.get(x.id) || { i: x.id, y: year(x.release_date || x.first_air_date), n: [] };
+        [x.title || x.name, x.original_title || x.original_name].forEach(n => { n = topicKey(n); if (n && e.n.indexOf(n) < 0) e.n.push(n); });
+        map.set(x.id, e);
+      });
+      // abwechselnd die bekanntesten (meiste Stimmen) und die gerade beliebtesten Titel: Klassiker und Neues
+      const jobs = [], first = await Promise.all((lgs.length ? lgs : ['de']).map(l => tmdb(`${base}&language=${LOC[l]}&sort_by=vote_count.desc&page=1`).then(r => {
+        const n = r.total_pages || 1, add = (sort, p) => jobs.push({ at: p * 2 + (sort === 'popularity' ? 1 : 0), u: `${base}&language=${LOC[l]}&sort_by=${sort}.desc&page=${p}` });
+        for (let p = 2; p <= Math.min(n, pages); p++) add('vote_count', p);
+        if (n > pages) for (let p = 1; p <= pages / 2; p++) add('popularity', p);   // sonst ist schon alles geladen
+        return r;
+      })));
+      first.forEach(take);
+      jobs.sort((a, b) => a.at - b.at);
+      let miss = 0;
+      const got = {}, work = async () => { while (jobs.length && miss < 3) { const j = jobs.shift(); try { const r = await tmdb(j.u); (got[j.at] || (got[j.at] = [])).push(r); } catch (e) { miss++; } } };
+      await Promise.all([work(), work(), work(), work(), work(), work()]);
+      Object.keys(got).map(Number).sort((a, b) => a - b).forEach(p => got[p].forEach(take));
+      return { l: [...map.values()], full: !miss };
+    };
+    const parts = await Promise.all(kws.length ? kws.map(run) : [run(null)]);
+    const l = parts.slice(1).reduce((a, b) => { const ids = new Set(b.l.map(x => x.i)); return a.filter(x => ids.has(x.i)); }, parts[0].l);
+    if (l.length && parts.every(p => p.full))
+      store.set('topics', [{ k: ck, ts: Date.now(), l }].concat((store.get('topics', []) || []).filter(x => x.k !== ck)).slice(0, TOPIC_MAX));
+    return l;
+  })().finally(() => { delete topicBusy[ck]; }));
+}
+// TMDB-Liste mit dem eigenen Angebot abgleichen: Nummer, sonst Titel (Jahr darf um 1 abweichen)
+function topicMatch(list, items, want) {
+  const byT = new Map(), byN = new Map(), put = (m, k, it) => { const a = m.get(k); if (a) a.push(it); else m.set(k, [it]); };
+  items.forEach(it => { const id = String(it.tmdb || '').replace(/\D/g, ''); if (+id) put(byT, id, it); else { const n = it._nk2 || (it._nk2 = topicKey(it.name)); if (n) put(byN, n, it); } });
+  const rank = it => (want && it.lang === want ? -100 : 0) + langRank(it.lang) - quality(it.raw || it.name).rank / 100;
+  const out = [], seen = new Set();
+  list.forEach(x => {
+    let c = byT.get(String(x.i)) || [];
+    if (!c.length) x.n.forEach(n => { c = c.concat((byN.get(n) || []).filter(it => !it.year || !x.y || Math.abs(it.year - x.y) <= 1)); });
+    if (!c.length) return;
+    const it = c.reduce((a, b) => rank(b) < rank(a) ? b : a);
+    if (!seen.has(it)) { seen.add(it); out.push(it); }
+  });
+  return out;
+}
+const TOPIC_SHOW = 200;
+// fertige Reihen zu einem Thema: [{ title, items }]
+async function topicSections(t, M, S) {
+  const out = [], kinds = t.kind ? [t.kind] : ['movie', 'series'];
+  let failed = false;
+  await Promise.all(kinds.map(async (k, at) => {
+    const g = k === 'movie' ? M : S, items = g.items || [];
+    const own = t.lang && LANGS[t.lang[0]] ? t.lang[0] : '', orig = t.lang ? t.lang[3] || t.lang[0] : '';
+    // ohne passende Sprache in der App (z. B. Koreanisch) sagt nur TMDB, woher ein Titel kommt
+    const local = t.lang && !own ? [] : byAppeal(topicLocal(t, g, own));
+    let main = [], dub = [];
+    if (tmdbKey && items.length && !(k === 'series' && t.topics.some(x => !x.t && !x.kw))) {
+      const lim = p => Promise.race([p, new Promise((a, b) => setTimeout(() => b(new Error('Zeit')), 7000))]);
+      const r = await settle([lim(topicFetch(t, k, orig, 12)), own && t.topics.length + (t.free ? 1 : 0) ? lim(topicFetch(t, k, '', 8)) : Promise.resolve([])]);
+      if (r[0].status === 'fulfilled') main = topicMatch(r[0].value, items, own); else failed = true;
+      if (r[1].status === 'fulfilled') dub = topicMatch(r[1].value, items, own).filter(it => it.lang === own);
+    }
+    const wk = it => nkOf(it) + '|' + (it.year || ''), seen = new Set(main.map(wk));
+    const uniq = l => l.filter(it => { const w = wk(it); if (seen.has(w)) return false; seen.add(w); return true; });
+    // „türkische Komödien“: zuerst Filme aus der Türkei, danach andere auf Türkisch
+    if (own && main.length) {
+      const more = uniq(dub.concat(local));
+      out[at * 2] = { title: topicLabel(t, k), items: main.slice(0, TOPIC_SHOW) };
+      if (more.length) out[at * 2 + 1] = { title: `Weitere auf ${LANGS[own].label}: ${topicLabel({ ...t, lang: null }, k)}`, items: more.slice(0, TOPIC_SHOW) };
+    } else {
+      const all = main.concat(uniq(dub.concat(local)));
+      out[at * 2] = { title: topicLabel(t, k), items: all.slice(0, TOPIC_SHOW) };
+    }
+  }));
+  return { secs: out.filter(s => s && s.items.length), failed };
+}
+// Ergebnis der Titelsuche ergänzen. Echte Titeltreffer bleiben immer dabei: wenige stehen ganz oben, viele hinter dem Thema.
+async function withTopic(v, q, M, S) {
+  const t = v.topic, secs = v.sections || [];
+  if (!t) return v;
+  const real = secs.filter(s => s.best <= 3), nReal = real.reduce((n, s) => n + s.items.length, 0);
+  // „Krieg“, „Cars“: kann ein Titel sein. Titel wie immer, das Thema gibt es als Knopf darüber.
+  if (!t.clear && nReal) {
+    const box = v.top.find(x => x.classList && x.classList.contains('search-cats')) || el('div', 'recent search-cats');
+    if (v.top.indexOf(box) < 0) v.top.push(box);
+    const x = t.topics[0], ask = x.m ? `${x.n} Filme und Serien` : `Filme und Serien über ${x.n}`;
+    box.append(button('chip', `Alles zum Thema ${x.n}`, () => { saveSearch(q); $('#q').value = ask; go('search', ask); }));
+    return v;
+  }
+  const r = await topicSections(t, M, S);
+  if (!r.secs.length && !t.clear) return v;
+  const titles = real.map(s => ({ title: nReal ? `${s.title} mit diesem Titel` : s.title, items: s.items }));
+  v.title = r.secs.length ? `Gefunden für „${q}“` : v.title;
+  v.sections = nReal && (nReal <= 6 || t.free) ? titles.concat(r.secs) : r.secs.concat(titles);
+  if (!tmdbKey) v.top.push(el('p', 'search-hint', 'Dein Anbieter nennt bei Filmen meist kein Genre. Mit dem kostenlosen TMDB-Schlüssel (Einstellungen) findet diese Suche deutlich mehr.'));
+  else if (r.failed) v.top.push(el('p', 'search-hint', 'Die Filmdatenbank antwortet gerade nicht. Es fehlen vielleicht Titel.'));
+  v.empty = 'Dazu wurde in deinem Angebot nichts gefunden.';
+  return v;
+}
+
 // Suche vorbereiten, sobald das Suchfeld aufgeht (der erste Buchstabe reagiert dann sofort)
 function warmSearch() {
   const ks = ['live', 'series', 'movie'].filter(k => ITEMS[k]);
@@ -4329,7 +4628,7 @@ function showAccount() {
 let acctTok = 0;
 $('#tmdbCheck').onclick = async () => {
   const k = $('#tmdbIn').value.trim();
-  if (!k) { $('#tmdbRes').textContent = 'Kein Schlüssel: ohne „Top 10 der letzten Woche“ und ohne Poster von TMDB.'; return; }
+  if (!k) { $('#tmdbRes').textContent = 'Kein Schlüssel: ohne „Top 10 der letzten Woche“, ohne Poster von TMDB, und die Suche nach Genre und Thema findet weniger Filme.'; return; }
   $('#tmdbRes').textContent = 'Prüfe …';
   try { await tmdb('configuration', k); $('#tmdbRes').textContent = '✓ Schlüssel funktioniert.'; }
   catch (e) { $('#tmdbRes').textContent = e.message === 'Schlüssel ungültig' ? '✗ Schlüssel ungültig. Bitte genau so eintragen, wie er bei TMDB steht.' : 'Prüfung gerade nicht möglich (keine Verbindung).'; }
