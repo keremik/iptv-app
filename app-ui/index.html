@@ -49,7 +49,7 @@
   #menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 11px 16px; cursor: pointer; font-size: 14px; }
   #menu button:hover { text-decoration: underline; }
   #menu button:focus-visible { text-decoration: underline; outline: none; }
-  body.auth .links, body.auth .tools { display: none; }
+  body.auth .links, body.auth .tools { display: none !important; }   /* auch mit der Seitenleiste am Fernseher */
 
   /* Titelbild */
   .hero { position: relative; height: 56.25vw; max-height: 82vh; min-height: 420px; display: flex; align-items: flex-end; padding: 0 var(--pad) 14vh; }
@@ -326,6 +326,19 @@
   #toastActs { display: flex; flex-wrap: wrap; gap: 8px; }
   #toast a { margin-top: 10px; padding: 8px 16px; font-size: 15px; text-decoration: none; white-space: normal; }
 
+  /* Update aus der App heraus: Fenster in der Mitte (auch am Fernseher nicht im Vollbild wie die Details) */
+  .modal-wrap.upd, .tv .modal-wrap.upd { background: rgba(0,0,0,.82); align-items: center; padding: 24px 16px; }
+  .upd .modal, .tv .upd .modal { max-width: 620px; min-height: 0; padding: 32px 38px 30px; border-radius: 8px; background: var(--surface); box-sizing: border-box; box-shadow: 0 12px 48px #000; }
+  .upd h1 { font-size: 28px; margin: 0 0 6px; }
+  .upd .uv { color: var(--muted); font-size: 15px; margin: 0 0 14px; }
+  .upd .un { margin: 0 0 16px; font-size: 16px; line-height: 1.5; white-space: pre-line; max-height: 36vh; overflow: hidden; }
+  .upd .us { margin: 0 0 16px; font-size: 15px; line-height: 1.5; color: #d2d2d2; min-height: 1.5em; }
+  .upd .us.warn { color: #e87c03; }
+  .upd .ubar { height: 6px; border-radius: 3px; background: #444; overflow: hidden; margin: 0 0 14px; }
+  .upd .ubar i { display: block; height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
+  .upd .ubtns { display: flex; flex-wrap: wrap; }
+  .upd .ubtns .btn { margin: 0 12px 0 0; }
+
   /* Anmeldung */
   /* TV-Bildschirmtastatur deckt die untere Bildhälfte ab: Platz schaffen, Feld nach oben holen */
   body.kbd #login, body.kbd #setup { padding-bottom: 60vh; }
@@ -518,6 +531,7 @@
   <button id="mSettings">Konto wechseln</button>
   <button id="mPrefs">Empfehlungen zurücksetzen</button>
   <button id="mRefresh">Listen neu laden</button>
+  <button id="mUpdate" hidden>Nach Update suchen</button>
   <button id="mLogout">Abmelden</button>
 </div>
 
@@ -587,6 +601,11 @@
       <p class="hint">Der Zwischenspeicher (Bilder) füllt sich beim Stöbern wieder und hält sich automatisch unter 150 MB.
         Tipp: Alte IPFLIX-Dateien in der Downloader-App löschen (dort unter „Dateien“), jede Version belegt ca. 6 MB.</p>
       <div class="chips"><button type="button" class="chip" id="storeClear">Zwischenspeicher leeren</button></div>
+    </div>
+    <div class="sgroup" id="updGroup" hidden>
+      <h3>Version und Update</h3>
+      <p class="hint" id="updInfo"></p>
+      <div class="chips"><button type="button" class="chip" id="updBtn">Nach Update suchen</button></div>
     </div>
     <div class="sgroup" id="tmdbGroup">
       <h3>Top 10 und fehlende Poster (TMDB)</h3>
@@ -701,6 +720,7 @@ window.__player = {
   hidden: function () { endLive(); saveProgress(true); },
   shown: function () {
     listsMaybeRefresh('resume', 10 * 60e3);
+    updMaybe();
     if (renderFailed && cfg && !$('#main').hidden) render(current, currentArg);   // zurück in der App: Fehlerseite gleich neu versuchen
     if (nowPlaying && nowPlaying.live && !liveSession) liveSession = { it: nowPlaying.it, start: 0 }; },
   switch: function (step) { switchChannel(+step); },
@@ -3922,6 +3942,103 @@ function toast(msg, sticky, action) {
 }
 $('#toastClose').onclick = () => { $('#toast').hidden = true; };
 
+/* ---------- Update aus der App heraus ---------- */
+// Die App (Updater.kt) sucht, lädt und prüft; hier nur Anzeige und Knöpfe. updInfo = gefundene neuere Version.
+const APPVER = (function () { try { return JSON.parse(window.NativePlayer.appVersion()) || {}; } catch (e) { return {}; } })();
+const UPD_ON = !!(APP && APPVER.update && window.NativePlayer.updateCheck);
+const UPD_EVERY = 6 * 3600e3, UPD_SNOOZE = 24 * 3600e3;
+let updInfo = null, updBox = null, updManual = false, updChecking = false, updAt = 0, updWait = 0, lastKeyAt = 0;
+if (UPD_ON) {
+  $('#mUpdate').hidden = false;
+  document.addEventListener('keydown', () => { lastKeyAt = Date.now(); }, true);
+}
+function updCheck(manual) {
+  if (!UPD_ON) return;
+  if (manual) { updManual = true; toast('Suche nach einem Update …'); }
+  if (updChecking) return;
+  updChecking = true; updAt = Date.now();
+  try { window.NativePlayer.updateCheck(); } catch (e) { updChecking = false; }
+}
+// von selbst: beim Start und bei der Rückkehr in die App, höchstens alle 6 Stunden
+function updMaybe() { if (UPD_ON && Date.now() - updAt > UPD_EVERY) updCheck(false); }
+function showUpdInfo() {
+  if (!UPD_ON) return;
+  $('#updInfo').textContent = `Installiert: IPFLIX ${APPVER.name}.` + (updInfo ? ` Version ${updInfo.name} ist verfügbar.` : ' Neue Versionen meldet die App beim Start von selbst.');
+  $('#updBtn').textContent = $('#mUpdate').textContent = updInfo ? `Update auf ${updInfo.name}` : 'Nach Update suchen';
+}
+function updAsk() { if (updInfo) showUpdate(); else updCheck(true); }
+$('#updBtn').onclick = updAsk;
+$('#mUpdate').onclick = () => { $('#menu').hidden = true; $('#avatar').focus(); updAsk(); };
+// Hinweis nur, wenn gerade nichts läuft oder offen ist und kurz keine Taste gedrückt wurde (sonst trifft ein OK das falsche Fenster)
+function updOffer() {
+  clearTimeout(updWait);
+  if (!updInfo || updBox) return;
+  const sn = store.get('updLater', null);
+  if (sn && sn.code === updInfo.code && Date.now() - sn.ts < UPD_SNOOZE) return;
+  const free = !document.hidden && !nowPlaying && layer() === document.body && !$('#main').hidden && !document.body.classList.contains('kbd') &&
+    document.activeElement !== $('#q') && !$('#splash') && Date.now() - lastKeyAt > 4000;
+  if (free) showUpdate(); else updWait = setTimeout(updOffer, 5000);
+}
+function showUpdate() {
+  if (updBox || !updInfo) return;
+  const prev = document.activeElement, i = updInfo;
+  const wrap = el('div', 'modal-wrap upd'), m = el('div', 'modal');
+  m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Update verfügbar');
+  const st = el('p', 'us'), bar = el('div', 'ubar'), fill = el('i'), btns = el('div', 'ubtns');
+  bar.append(fill); bar.hidden = true;
+  const go = button('btn play', 'Jetzt aktualisieren', () => {
+    if (updBox.busy) return;
+    updBox.busy = true;
+    go.textContent = 'Wird geladen …'; later.textContent = 'Abbrechen';
+    st.className = 'us'; st.textContent = 'Wird geladen …'; fill.style.transform = 'scaleX(0)'; bar.hidden = false;
+    try { window.NativePlayer.updateStart(); } catch (e) { window.__update({ s: 'error', at: 'load', msg: 'Das Update ließ sich nicht starten.' }); }
+  });
+  const later = button('btn more', 'Später', () => closeOverlay());
+  btns.append(go, later);
+  m.append(el('h1', null, 'Update verfügbar'), el('p', 'uv', `IPFLIX ${i.name} · ${mb(i.size)} · installiert ist ${APPVER.name}`));
+  if (i.notes) m.append(el('p', 'un', i.notes));
+  st.textContent = 'Anmeldung, Verlauf und Meine Liste bleiben erhalten.';
+  m.append(st, bar, btns);
+  wrap.append(m);
+  document.body.append(wrap);
+  document.body.style.overflow = 'hidden';
+  updBox = { st, bar, fill, go, later, busy: false };
+  pushOverlay(() => {
+    if (updBox && updBox.busy) { try { window.NativePlayer.updateCancel(); } catch (e) {} }
+    if (updBox && updBox.asked) { try { window.NativePlayer.updateCancel(); } catch (e) {} }   // „Später“: nach der Freigabe nicht doch noch installieren
+    updBox = null;
+    store.set('updLater', { code: i.code, ts: Date.now() });   // erst morgen wieder von selbst melden
+    wrap.remove(); document.body.style.overflow = document.querySelector('.modal-wrap') ? 'hidden' : '';
+    if (prev && prev.isConnected && prev !== document.body && usable(prev)) prev.focus({ preventScroll: true }); else restoreFocus(prev);
+  });
+  go.focus({ preventScroll: true });
+}
+window.__update = function (d) {
+  const b = updBox;
+  const idle = label => { if (b) { b.busy = false; b.go.textContent = label; b.later.textContent = 'Später'; b.bar.hidden = true; } };
+  if (d.s === 'avail' || d.s === 'none' || d.s === 'error' && d.at === 'check') {
+    const manual = updManual; updManual = updChecking = false;
+    if (d.s === 'avail') { updInfo = d; showUpdInfo(); if (manual) { $('#toast').hidden = true; showUpdate(); } else updOffer(); return; }
+    if (d.s === 'none') {
+      updInfo = null; showUpdInfo();
+      if (b) { idle('Jetzt aktualisieren'); closeOverlay(); }
+      if (manual || b) toast(`IPFLIX ist aktuell (Version ${APPVER.name}).`);
+      return;
+    }
+    if (manual) toast(d.msg, true); else updAt = Date.now() - UPD_EVERY + 30 * 60e3;   // ohne Netz: in einer halben Stunde wieder
+    return;
+  }
+  if (!b) return;
+  if (d.s === 'progress') { b.st.textContent = `Wird geladen … ${d.p} %`; b.fill.style.transform = `scaleX(${d.p / 100})`; }
+  else if (d.s === 'ready') { b.st.textContent = 'Geladen und geprüft. Der Installer wird geöffnet …'; }
+  else if (d.s === 'open') {
+    idle('Installation starten'); b.asked = true;
+    b.st.textContent = d.ask
+      ? 'Einmalig nötig: IPFLIX das Installieren erlauben („Einstellungen“ wählen, Schalter bei IPFLIX an, dann Zurück). Schließt sich IPFLIX dabei, einfach wieder öffnen.'
+      : 'Im Fenster von Android „Installieren“ oder „Aktualisieren“ wählen.';
+  } else if (d.s === 'error') { idle('Noch einmal versuchen'); b.st.className = 'us warn'; b.st.textContent = d.msg; }
+};
+
 /* ---------- Anmeldung und Menü ---------- */
 function showApp() {
   // Auswahl lag in Anmeldung/Einstellungen: freigeben, damit die Startseite sie gleich bekommt (sonst bleibt der Fernseher ohne Auswahl)
@@ -4171,6 +4288,8 @@ function showSetup(firstRun) {
   $('#subGroup').hidden = !(APP && window.NativePlayer.subSize);
   sSub = subSize;
   chipRow('#subChips', SUB_OPTS, v => v === sSub, v => { sSub = v; });
+  $('#updGroup').hidden = !UPD_ON;
+  showUpdInfo();
   $('#storeGroup').hidden = !(APP && window.NativePlayer.storageInfo);
   showStorage();
   $('#probeGroup').hidden = !(APP && window.NativePlayer.probe);
@@ -4697,6 +4816,7 @@ if (cfg) {
   // Bei jedem Start im Hintergrund auf den neuesten Stand bringen (neue Filme, Folgen, Sender)
   setTimeout(() => refreshLists('start'), 8000);
   setTimeout(pruneLists, 20000);
+  setTimeout(updMaybe, 12000);
   // Beim Einschalten ist das WLAN oft noch nicht da: mehrmals versuchen, nur bei abgelehnten
   // Zugangsdaten zur Anmeldung wechseln.
   const startupCheck = attempt => api('').then(d => {

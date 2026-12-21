@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- nur der Ordner mit der geladenen Update-Datei wird an den Android-Installer weitergegeben -->
+<paths><files-path name="update" path="update/"/></paths>
