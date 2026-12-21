@@ -67,6 +67,11 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 5.3: Update aus der App heraus.** IPFLIX schaut beim Start (höchstens alle 6 Stunden), ob es eine neue Version
+  gibt, und zeigt „Update verfügbar“, aber nie während der Wiedergabe. OK lädt und prüft die Datei (Prüfsumme, Paket,
+  Signaturschlüssel) und öffnet den Android-Installer; Anmeldung, Verlauf und Meine Liste bleiben. „Später“ blendet den
+  Hinweis für einen Tag aus. Von Hand: Einstellungen → „Version und Update“ oder im Konto-Menü. Beim ersten Mal muss
+  man IPFLIX einmalig das Installieren erlauben („Unbekannte Apps“). Ab Android 7.
 - **Neu in 5.2: Seitenleiste und Bedienung.**
   - Das Menü liegt als schmale Symbolleiste links (Start, Live TV, Filme, Serien, Suche, Sprache, Konto). Im Fokus klappt sie auf und zeigt die Namen. Rechts geht es zurück in den Inhalt.
   - Die Tasten wurden überarbeitet: Menü-Taste öffnet das Konto- bzw. Zahnradmenü, Zurück und Escape gehen auf Unterseiten eine Ebene zurück, Medientasten (Pause, Spulen) funktionieren auch bei geöffneten Panels.
@@ -134,9 +139,18 @@ ist privat und steht nirgends im Repo; es ist als Umgebungsvariable `IPFLIX_KEY_
 Inhabers hinterlegt. Ohne Passwort lässt sich keine Update-fähige APK bauen. Seit 4.2 neuer Schlüssel (einmalige
 Neuinstallation nötig).
 
+Veröffentlichen: APK als `tv.apk` und dazu `version.json` in die Wurzel von `main` legen, immer beide im selben Commit
+(sonst passt die Prüfsumme nicht und die App lehnt das Update ab). Der Text im Hinweis steht in `android/release-notes.txt`:
+
+```
+android/make-version.sh tv.apk version.json
+```
+
 ## Sicherheit und Daten
 
 - Zugangsdaten, Verlauf und Einstellungen bleiben auf dem Gerät. Die App sendet nichts davon an Dritte und
   schließt sich von der Android-Cloud-Sicherung aus.
+- Für die Update-Suche ruft die App `version.json` und `tv.apk` bei GitHub ab (`keremik.github.io`, ersatzweise
+  `raw.githubusercontent.com`); dabei werden keine Zugangsdaten oder Verläufe übertragen.
 - Alle Anzeigetexte des Anbieters werden als Text gesetzt, nie als HTML ausgeführt; die Oberfläche hat eine
   Content-Security-Policy.

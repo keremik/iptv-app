@@ -1,0 +1,2 @@
+• IPFLIX aktualisiert sich jetzt selbst: Hinweis beim Start, OK drücken, fertig.
+• In den Einstellungen steht die installierte Version mit „Nach Update suchen“.

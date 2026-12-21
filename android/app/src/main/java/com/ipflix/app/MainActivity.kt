@@ -534,6 +534,7 @@ class MainActivity : AppCompatActivity() {
     webView.requestFocus()
     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
     webView.loadUrl("https://" + WebViewAssetLoader.DEFAULT_DOMAIN + "/assets/web/index.html")
+    updater.cleanup()
   }
 
   // Holt eine Adresse beim Anbieter (folgt Weiterleitungen, auch auf IP-Adressen) und gibt sie an die Oberflaeche.
@@ -963,6 +964,9 @@ class MainActivity : AppCompatActivity() {
   }
   private val pairTimeout = Runnable { pair.stop() }
 
+  // Update aus der App heraus, siehe Updater
+  private val updater by lazy { Updater(this) { json -> main.post { runJs("window.__update&&__update($json)") } } }
+
   inner class Bridge {
     // startet die Einrichtungs-Seite im WLAN; liefert {"url":…, "qr":…} oder "" (kein Netz)
     @JavascriptInterface fun pairStart(): String {
@@ -973,6 +977,12 @@ class MainActivity : AppCompatActivity() {
       } catch (e: Exception) { "" }
     }
     @JavascriptInterface fun pairStop() { main.removeCallbacks(pairTimeout); try { pair.stop() } catch (e: Exception) {} }
+    // eigene Version {"code":…, "name":…, "update":true/false}; Update suchen, laden+installieren, abbrechen
+    @JavascriptInterface fun appVersion(): String = try { updater.version() } catch (e: Exception) { "" }
+    @JavascriptInterface fun updateCheck() { updater.check() }
+    @JavascriptInterface fun updateStart() { updater.start() }
+    @JavascriptInterface fun updateCancel() { updater.cancel() }
+    @JavascriptInterface fun updateTestBase(url: String) { updater.testBase(url) }   // wirkt nur in der Debug-Version
     @JavascriptInterface fun langs(csv: String) { main.post { applyLangs(csv) } }
     @JavascriptInterface fun isApp(): Boolean = true
     // Schwaches Geraet? Dann schaltet die Oberflaeche teure Effekte ab und laedt weniger auf einmal.
@@ -1716,6 +1726,7 @@ class MainActivity : AppCompatActivity() {
   override fun onResume() {
     super.onResume()
     runJs("window.__player&&__player.shown&&__player.shown()")
+    updater.resumed()
     browser?.let { try { it.onResume() } catch (e: Exception) {} }
     main.removeCallbacks(bgRelease)
     val p = player
@@ -1755,6 +1766,7 @@ class MainActivity : AppCompatActivity() {
   override fun onDestroy() {
     closeBrowser()
     try { pair.stop() } catch (e: Exception) {}
+    try { updater.close() } catch (e: Exception) {}
     try { probeExec.shutdownNow() } catch (e: Exception) {}   // sonst bleibt bei jedem Neuaufbau ein Thread zurück
     main.removeCallbacksAndMessages(null)
     player?.release(); player = null
