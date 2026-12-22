@@ -5495,7 +5495,8 @@ $('#mLogout').onclick = () => {
   showLogin();
 };
 
-document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => go(b.dataset.view));
+// derselbe Reiter noch einmal: Seite neu, aber kein zweiter Eintrag im Verlauf (Zurück bliebe sonst scheinbar wirkungslos)
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => go(b.dataset.view, undefined, current === b.dataset.view ? 'replace' : 'push'));
 
 /* ---------- Suche ---------- */
 // Fernseher: eigene Suchseite mit Buchstabentafel. Die Tastatur von Android würde die halbe Seite verdecken;
