@@ -1,3 +1,4 @@
-• Filme und Serien nach Genre wie bei Netflix, das Beliebteste zuerst. Keine Jahres-Kategorien mehr.
-• Schalter Deutsch oder Türkisch zeigt jeweils den ganzen Bestand, die Startseite mischt beide.
-• „Weil du … gesehen hast“ ist weg, „Empfohlen für dich“ bleibt.
+• Kein Internet? Ein Knopf führt direkt zu den WLAN-Einstellungen des Sticks.
+• In den Reihen vorn nur Titel der letzten 6 Jahre, bei Serien zählt die neueste Folge. Genres finden jetzt auch weniger bekannte Titel.
+• Startseite nur noch mit Filmen und Serien.
+• Läuft flüssiger, dazu viele Fehler behoben bei Tasten, Player und Speicher.

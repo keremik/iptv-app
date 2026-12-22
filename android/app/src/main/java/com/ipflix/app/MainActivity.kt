@@ -21,6 +21,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -290,6 +291,7 @@ class MainActivity : AppCompatActivity() {
         setRequestProperty("User-Agent", UA)
       }
       probeConn = conn
+      if (playerOpen) return "{\"skip\":true}"   // Player ging genau jetzt auf: keine zweite Verbindung öffnen
       code = conn.responseCode
       if (code in 200..299) {
         val ins = conn.inputStream
@@ -349,6 +351,9 @@ class MainActivity : AppCompatActivity() {
     super.onCreate(saved)
     // Zwischenspeicher fuer Bilder (Poster/Logos), damit sie nicht jedes Mal neu geladen werden
     try { HttpResponseCache.install(File(cacheDir, "http"), 30L * 1024 * 1024) } catch (e: Exception) {}
+    // Der Zwischenspeicher gilt sonst für jede Verbindung der App, auch für den Player: Ein Live-Sender (eine einzige,
+    // endlose Antwort) landete vollständig auf dem Gerätespeicher, mehrere GB je Stunde. Nur Bilder schalten ihn ein.
+    try { URL("http://localhost/").openConnection().defaultUseCaches = false } catch (e: Exception) {}
     // Speicher schonen: sind die Zwischenspeicher zusammen über 150 MB gewachsen, beim Start aufräumen
     Thread { try { if (dirSize(cacheDir) > 150L * 1024 * 1024) main.post { clearCaches() } } catch (e: Exception) {} }.start()
     assetLoader = WebViewAssetLoader.Builder()
@@ -641,6 +646,7 @@ class MainActivity : AppCompatActivity() {
       while (true) {
         conn = u.openConnection() as HttpURLConnection
         conn.instanceFollowRedirects = false
+        conn.useCaches = !target.contains("player_api.php")   // Listen speichert die Oberfläche selbst; hier verdrängten sie die Bilder
         conn.connectTimeout = 15000
         conn.readTimeout = 30000
         conn.setRequestProperty("User-Agent", UA)
@@ -703,11 +709,22 @@ class MainActivity : AppCompatActivity() {
     while (c != null) { if (c is HttpDataSource.InvalidResponseCodeException) return c.responseCode; c = c.cause }
     return 0
   }
+  @Suppress("DEPRECATION")
   private fun isOnline(): Boolean = try {
     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val n = cm.activeNetwork
-    n != null && (cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
+    if (android.os.Build.VERSION.SDK_INT < 23) cm.activeNetworkInfo?.isConnected == true   // Android 5 kennt activeNetwork nicht
+    else {
+      val n = cm.activeNetwork
+      n != null && (cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
+    }
   } catch (e: Exception) { true }
+
+  private fun openWifiSettings(): Boolean {
+    for (a in arrayOf(Settings.ACTION_WIFI_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)) {
+      try { startActivity(Intent(a)); return true } catch (e: Exception) {}   // nicht jedes Gerät kennt jede Seite
+    }
+    return false
+  }
 
   // Aktueller Statustext (Verbindung, „Schaust du noch?“ …). Ein Hinweis mit Ablaufzeit legt sich nur darüber
   // und stellt danach den vorherigen Status wieder her, sofern er nicht inzwischen ersetzt wurde.
@@ -746,7 +763,7 @@ class MainActivity : AppCompatActivity() {
     if (player == null || overlay.visibility != View.VISIBLE) return
     stallSince = 0
     if (!isOnline()) {
-      showStatus("Keine Internetverbindung. Die Wiedergabe startet automatisch, sobald sie zurück ist.")
+      showStatus("Keine Internetverbindung. Die Wiedergabe startet automatisch, sobald sie zurück ist.\nMit Zurück kommst du zu den WLAN-Einstellungen.")
       later(5000) { recover(err) }
       return
     }
@@ -775,10 +792,10 @@ class MainActivity : AppCompatActivity() {
     val msg = if (err != null) friendlyError(err) else "Der Stream hat aufgehört zu senden."
     if (isLive) {
       showStatus("Sender gestört, suche gleichwertigen Ersatz …")
-      runJs("window.__player&&__player.failover?__player.failover(" + jsStr(msg) + "):(window.__player&&__player.error&&__player.error(" + jsStr(msg) + "))")
+      runJs("window.__player&&__player.failover?__player.failover(" + jsStr(msg) + ",$shownSeq):(window.__player&&__player.error&&__player.error(" + jsStr(msg) + ",$shownSeq))")
     } else {
       hidePlayer()
-      runJs("window.__player&&__player.error&&__player.error(" + jsStr(msg) + ")")
+      runJs("window.__player&&__player.error&&__player.error(" + jsStr(msg) + ",$shownSeq)")
     }
   }
 
@@ -808,10 +825,14 @@ class MainActivity : AppCompatActivity() {
 
   // Internet wieder da: sofort weiter (nicht erst auf den nächsten Versuch warten)
   private fun watchNetwork() {
+    if (android.os.Build.VERSION.SDK_INT < 24) return   // Android 5/6 kennt den Aufruf nicht (NoSuchMethodError: Absturz beim Start)
     try {
       val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
       val cb = object : ConnectivityManager.NetworkCallback() {
+        // Oberfläche: Hinweis „Kein Internet“ mit Weg in die WLAN-Einstellungen bzw. von selbst weiterladen
+        override fun onLost(network: Network) { runJs("window.__player&&__player.net&&__player.net(false)") }
         override fun onAvailable(network: Network) {
+          runJs("window.__player&&__player.net&&__player.net(true)")
           main.post {
             val p = player ?: return@post
             // nur im Vordergrund (im Hintergrund ist Live absichtlich getrennt)
@@ -952,7 +973,7 @@ class MainActivity : AppCompatActivity() {
       val p = player
       // Live zu lange pausiert ("hinter dem Live-Fenster"): einfach wieder am aktuellen Live-Punkt einsteigen
       if (p != null && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-        p.seekToDefaultPosition(); p.prepare(); p.playWhenReady = true
+        p.seekToDefaultPosition(); p.prepare()   // angehalten bleibt angehalten
         return
       }
       // Format/Decoder-Fehler: anderer Weg (TS statt HLS) kann helfen, Wiederholen nicht
@@ -966,7 +987,8 @@ class MainActivity : AppCompatActivity() {
       if (isPlaying) {
         runJs("window.__player&&__player.playing&&__player.playing()")
         if (stillAsk) { stillAsk = false; lastInputAt = SystemClock.uptimeMillis() }
-        showStatus(null)
+        // ein Hinweis mit Ablaufzeit (z. B. „Weiter auf …“) bleibt stehen, bis er gelesen werden konnte
+        if (noticeText != null && statusText == noticeText) statusBeforeNotice = null else showStatus(null)
         measureFps()
         startQuality()
         // stabil gelaufen: Zähler für Wiederholversuche zurücksetzen
@@ -996,7 +1018,7 @@ class MainActivity : AppCompatActivity() {
           runJs("window.__player&&__player.ended&&__player.ended($shownSeq)")
           // Spielt die Oberflaeche nichts Neues an (z. B. Film zu Ende), Player schliessen.
           main.postDelayed({
-            if (playToken == tok && player?.playbackState == Player.STATE_ENDED) {
+            if (playToken == tok && shownSeq == playSeq && player?.playbackState == Player.STATE_ENDED) {   // Nächstes nicht schon bestellt
               hidePlayer(); runJs("window.__player&&__player.back&&__player.back()")
             }
           }, 1500)
@@ -1084,6 +1106,13 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun updateTestBase(url: String) { updater.testBase(url) }   // wirkt nur in der Debug-Version
     @JavascriptInterface fun langs(csv: String) { main.post { applyLangs(csv) } }
     @JavascriptInterface fun isApp(): Boolean = true
+    // Verbindung da? WLAN-Einstellungen des Geräts öffnen (Zurück führt wieder in die App); false = nichts davon vorhanden
+    @JavascriptInterface fun online(): Boolean = isOnline()
+    @JavascriptInterface fun wifiSettings(): Boolean {
+      val t = java.util.concurrent.FutureTask { openWifiSettings() }   // Seiten öffnet nur der Haupt-Thread
+      main.post(t)
+      return try { t.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { true }
+    }
     // Schwaches Geraet? Dann schaltet die Oberflaeche teure Effekte ab und laedt weniger auf einmal.
     @JavascriptInterface fun lite(): Boolean {
       return try {
@@ -1202,15 +1231,19 @@ class MainActivity : AppCompatActivity() {
     urlIdx = 0; attempts = 0; authRetry = false; stallSince = 0
     lastBuffered = 0; lastProgress = SystemClock.uptimeMillis(); loadStartAt = lastProgress
     retryTask?.let { main.removeCallbacks(it) }; retryTask = null
+    main.removeCallbacks(noticeOff); noticeText = null; statusBeforeNotice = null
     showStatus(null)
     titleView.text = title
     ui.hide(); ui.start(live)
     main.removeCallbacks(restoreLater)
     subtitleView.text = ""; subtitleView.visibility = View.GONE
     p.setMediaItem(MediaItem.fromUri(url))
-    p.prepare()
+    // App inzwischen verlassen (Home-Taste, während die Folgenliste noch lud): nicht im Hintergrund mit Ton losspielen,
+    // onResume verbindet erst bei der Rückkehr (Film an der gemerkten Stelle, angehalten)
+    val front = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    if (front) p.prepare() else if (!live) { bgPosMs = startSec * 1000L; bgStopped = true }
     if (!live && startSec > 0) p.seekTo(startSec * 1000L)
-    p.playWhenReady = true
+    p.playWhenReady = front
     overlay.visibility = View.VISIBLE
     overlay.bringToFront()
     webView.isFocusable = false
@@ -1227,6 +1260,7 @@ class MainActivity : AppCompatActivity() {
     main.removeCallbacks(nextTick); main.postDelayed(nextTick, 1000)
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     startTimer()
+    if (!front) toBackground()
   }
 
   // Bedienung im Player (PlayerUi): Daten und Aktionen
@@ -1235,7 +1269,7 @@ class MainActivity : AppCompatActivity() {
     override fun uiDuration() = player?.duration?.takeIf { it > 0 } ?: 0L
     override fun uiBuffered() = player?.bufferedPosition ?: 0L
     override fun uiPlaying() = player?.playWhenReady == true
-    override fun uiSeek(ms: Long) { player?.seekTo(ms) }
+    override fun uiSeek(ms: Long) { if (canSeek()) player?.seekTo(ms) }
     override fun uiAction(id: Int) { when (id) {
       PlayerUi.RESTART -> { player?.let { it.seekTo(0); it.play() }; ui.hide() }
       PlayerUi.TEXT -> { swallowOkUp = true; showTracks(C.TRACK_TYPE_TEXT) }
@@ -1282,8 +1316,17 @@ class MainActivity : AppCompatActivity() {
   private fun focusButtons() {
     ui.focusIcons()
   }
+  // Datei ohne Suchindex bzw. Archiv ohne Längenangabe: jeder Sprung landete dort am Anfang des Films
+  private fun fixed(): Boolean {
+    val t = player?.currentTimeline ?: return false
+    if (t.isEmpty) return false
+    val w = t.getWindow(player!!.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+    return !w.isPlaceholder && !w.isSeekable
+  }
+  private fun canSeek(): Boolean { if (fixed()) { notice("Dieser Titel lässt sich beim Anbieter nicht spulen."); return false }; return true }
   private fun skip(dir: Int, sec: Int = 10) {
     val p = player ?: return
+    if (!canSeek()) return
     if (!skipActive || skipDir != dir) { skipSum = 0; skipFromMs = p.currentPosition }
     skipActive = true; skipDir = dir
     val dur = if (p.duration > 0) p.duration else Long.MAX_VALUE
@@ -1343,7 +1386,7 @@ class MainActivity : AppCompatActivity() {
   private var prevName = ""
   private val digitGo = Runnable {
     val n = digits; digits = ""
-    if (n.isNotEmpty()) runJs("window.__player&&__player.num&&__player.num($n)")
+    if (n.isNotEmpty()) runJs("window.__player&&__player.num&&__player.num(${n.toInt()})")   // „010“ wäre in JavaScript die 8
   }
   // Ablauf eines Hinweises: den vorherigen Status (z. B. „Verbindung wird wiederhergestellt …“) wieder zeigen,
   // aber nur, wenn der Hinweis noch angezeigt wird (sonst hat ein neuerer Status ihn ersetzt).
@@ -1446,7 +1489,7 @@ class MainActivity : AppCompatActivity() {
     override fun run() {
       if (overlay.visibility != View.VISIBLE) return
       val p = player
-      if (p != null && !isLive && introE > 0 && !introDismissed) {
+      if (p != null && !isLive && introE > 0 && !introDismissed && !fixed()) {
         val pos = p.currentPosition
         introView.visibility = if (pos in (introS - 3000)..(introE - 4000) && nextView.visibility != View.VISIBLE) View.VISIBLE else View.GONE
       } else if (introView.visibility == View.VISIBLE) introView.visibility = View.GONE
@@ -1571,8 +1614,7 @@ class MainActivity : AppCompatActivity() {
   private fun startTimer() { main.removeCallbacks(ticker); main.postDelayed(ticker, 5000) }
 
   private fun runJs(js: String) { webView.post { webView.evaluateJavascript(js, null) } }
-  private fun jsStr(s: String?): String =
-    "\"" + (s ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+  private fun jsStr(s: String?): String = org.json.JSONObject.quote(s ?: "")   // auch Zeilenumbrüche (Sprachsuche)
 
   // Berührung (Handy/Tablet) zählt als Bedienung; Tippen beantwortet "Schaust du noch?" mit weiterschauen
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -1835,8 +1877,9 @@ class MainActivity : AppCompatActivity() {
     val p = player ?: return@Runnable
     if (isLive || syncTest || overlay.visibility != View.VISIBLE || bgStopped) return@Runnable
     if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@Runnable
-    val st = p.playbackState
-    if (st != Player.STATE_READY && st != Player.STATE_BUFFERING) return@Runnable   // zu Ende oder Fehler: nichts tun
+    if (p.playbackState == Player.STATE_ENDED) return@Runnable
+    // auch mitten im Wiederverbinden nach einem Fehler: sonst liefen die Versuche weiter und die neue Verbindung
+    // blieb im Hintergrund offen
     bgPosMs = p.currentPosition; bgStopped = true
     main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null
     p.playWhenReady = false; p.stop()
@@ -1847,16 +1890,23 @@ class MainActivity : AppCompatActivity() {
     main.removeCallbacks(restoreLater); restoreMode()   // App verlassen: Fernseher wieder auf die normale Bildrate
     // Bildrate beim nächsten Abspielen erneut anpassen (sonst lief z. B. ein 24p-Film nach der Rückkehr mit 60 Hz)
     fpsToken = -1
+    toBackground()
+  }
+  private fun toBackground() {
     main.removeCallbacks(bgRelease)
-    if (!isLive && overlay.visibility == View.VISIBLE) main.postDelayed(bgRelease, BG_RELEASE_MS)
+    if (overlay.visibility != View.VISIBLE) return
+    player?.pause()   // auch, wenn der Start erst zwischen onPause und onStop kam
+    if (!isLive) main.postDelayed(bgRelease, BG_RELEASE_MS)
     // Live im Hintergrund (Home-Taste, Fernseher aus): Verbindung zum Anbieter freigeben (oft nur eine erlaubt).
     // Beim Zurückkommen verbindet onResume neu.
-    if (isLive && overlay.visibility == View.VISIBLE) { reportQuality(true); qReady = false; qToken = -1; main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null; player?.stop() }
+    else { reportQuality(true); qReady = false; qToken = -1; main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null; player?.stop() }
   }
   override fun onResume() {
     super.onResume()
     runJs("window.__player&&__player.shown&&__player.shown()")
     updater.resumed()
+    // Rückkehr zählt als Bedienung (sonst käme nach einer Nacht im Standby sofort „Schaust du noch?“)
+    if (!stillAsk) lastInputAt = SystemClock.uptimeMillis()
     browser?.let { try { it.onResume() } catch (e: Exception) {} }
     main.removeCallbacks(bgRelease)
     val p = player
@@ -1866,6 +1916,7 @@ class MainActivity : AppCompatActivity() {
     if (bgStopped) {
       bgStopped = false
       if (p != null && !isLive && overlay.visibility == View.VISIBLE) {
+        if (!stillAsk) showStatus(null)   // z. B. „Keine Internetverbindung“ von vorher
         reload(play = false, atMs = bgPosMs)
         main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000)
         ui.show()
