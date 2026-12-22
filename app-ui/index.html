@@ -1106,7 +1106,7 @@ async function refreshLists(reason) {
     if (changed && (current === 'home' || current === 'live' || current === 'movie' || current === 'series') && !overlays.length &&
         (!nowPlaying || APP && $('#player').hidden && !document.querySelector('.modal-wrap')) && window.scrollY < 50 && reason !== 'manual') {
       const a = document.activeElement;
-      if (!a || a === document.body || a.classList.contains('play')) render(current, currentArg);
+      if (!a || a === document.body || a.classList.contains('play')) repaint();
     }
   } finally { listRefreshing = false; }
 }
@@ -1602,7 +1602,7 @@ function genreRefresh() {
       store.set('genres_' + kind, genreIdxMem[kind]);
       if ((current === kind || current === 'home') && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset < 50) {
         const a = document.activeElement;
-        if (!a || a === document.body || inNav(a) || a.classList.contains('play')) await render(current, currentArg);
+        if (!a || a === document.body || inNav(a) || a.classList.contains('play')) await repaint();
       }
     }
   })().catch(() => { genreFailAt = Date.now(); }).then(() => { genreBusy = false; });
@@ -1768,8 +1768,17 @@ async function groupedRaw(k, cats, all) {
 const newestMemo = new WeakMap();
 const addedOf = it => it._new || it.added;
 const newest = items => { let r = newestMemo.get(items); if (!r) { r = [...items].sort((a, b) => addedOf(b) - addedOf(a)); newestMemo.set(items, r); } return r; };
+// Seite im Hintergrund neu zeichnen (neue Listen, Genres, Top 10): das Titelbild bleibt, sonst startete OK auf „Abspielen“ plötzlich einen anderen Film
+let heroNow = null, heroKeep = null;
+function repaint() {
+  const end = () => { heroKeep = null; };
+  heroKeep = heroNow;
+  return render(current, currentArg).then(end, end);
+}
 // Titelbild: einer der neuesten Titel mit Bild; mit kind nur Ungesehenes, nichts Abgelehntes und nichts schlecht Bewertetes
 function pickHero(items, kind) {
+  const old = heroKeep && (ITEMS[heroKeep.kind] || []).filter(x => x.id === heroKeep.id)[0];
+  if (old) return old;
   const pool = [], fresh = kind ? notSeen(kind) : null;
   for (const it of newest(items)) {
     const r = parseFloat(it.rating) || 0;
@@ -2934,7 +2943,7 @@ async function refreshTop10() {
     // Startseite wurde ohne die Liste gebaut: jetzt neu zeichnen, wenn der Nutzer gerade nichts Offenes hat
     if (current === 'home' && !overlays.length && $('#player').hidden && !$('#main').hidden && !document.querySelector('.modal-wrap') && window.scrollY < 50) {
       const a = document.activeElement, idle = !a || a === document.body || a.classList.contains('play');
-      if (idle) render('home', null);
+      if (idle) repaint();
     }
   } catch (e) { store.set('top10Fail', Date.now()); } finally { top10Busy = false; }
 }
@@ -3081,6 +3090,7 @@ if (TV) document.addEventListener('focusin', e => {
   else if (!t.closest('#rows .row')) spotOff();   // Menü, Titelbild, Raster, Vereinsspiel-Kasten …: normal scrollen
 });
 function hero(it, withSurprise) {
+  heroNow = it || null;
   if (!it) return null;
   const h = el('section', 'hero'), bg = el('div', 'hero-bg'), c = el('div', 'hero-content');
   setWide(bg, it);
