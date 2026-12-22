@@ -291,6 +291,7 @@ class MainActivity : AppCompatActivity() {
         setRequestProperty("User-Agent", UA)
       }
       probeConn = conn
+      if (playerOpen) return "{\"skip\":true}"   // Player ging genau jetzt auf: keine zweite Verbindung öffnen
       code = conn.responseCode
       if (code in 200..299) {
         val ins = conn.inputStream
