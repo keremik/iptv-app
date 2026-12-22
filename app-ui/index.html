@@ -1940,15 +1940,15 @@ const newestMemo = new WeakMap();
 const addedOf = it => it._new || it.added;
 const newest = items => { let r = newestMemo.get(items); if (!r) { r = [...items].sort((a, b) => addedOf(b) - addedOf(a)); newestMemo.set(items, r); } return r; };
 // Seite im Hintergrund neu zeichnen (neue Listen, Genres, Top 10): das Titelbild bleibt, sonst startete OK auf „Abspielen“ plötzlich einen anderen Film
-let heroNow = null, heroKeep = null;
+// (gilt nur für genau dieses Zeichnen: wechselt der Nutzer inzwischen Seite oder Sprache, zählt das alte Titelbild nicht)
+let heroNow = null, heroKeep = null, heroFor = 0;
 function repaint() {
-  const end = () => { heroKeep = null; };
-  heroKeep = heroNow;
-  return render(current, currentArg).then(end, end);
+  heroKeep = heroNow; heroFor = viewToken + 1;
+  return render(current, currentArg);
 }
 // Titelbild: einer der neuesten Titel mit Bild; mit kind nur Ungesehenes, nichts Abgelehntes und nichts schlecht Bewertetes
 function pickHero(items, kind) {
-  const old = heroKeep && (ITEMS[heroKeep.kind] || []).filter(x => x.id === heroKeep.id)[0];
+  const old = heroKeep && heroFor === viewToken && (ITEMS[heroKeep.kind] || []).filter(x => x.id === heroKeep.id)[0];
   if (old) return old;
   const pool = [], fresh = kind ? notSeen(kind) : null;
   for (const it of newest(items)) {
@@ -2290,7 +2290,7 @@ async function render(name, arg, spot) {
     const v = await VIEWS[name](arg);
     if (token !== viewToken) return;
     failN = 0;
-    main.className = v.hero ? '' : 'plain';
+    main.className = v.hero ? '' : 'plain'; heroNow = v.hero ? v.hero._it : null;
     setKids(main);
     if (v.hero) main.append(v.hero);
     const rows = el('div'); rows.id = 'rows';
@@ -3306,7 +3306,6 @@ if (TV) document.addEventListener('focusin', e => {
   else if (!t.closest('#rows .row')) spotOff();   // Menü, Titelbild, Raster, Vereinsspiel-Kasten …: normal scrollen
 });
 function hero(it, withSurprise) {
-  heroNow = it || null;
   if (!it) return null;
   const h = el('section', 'hero'), bg = el('div', 'hero-bg'), c = el('div', 'hero-content');
   setWide(bg, it);
@@ -3318,7 +3317,7 @@ function hero(it, withSurprise) {
               button('btn more', 'Weitere Infos', () => showDetails(it)));
   if (withSurprise) acts.append(button('btn more', '🎲  Überrasch mich', surprise));
   c.append(el('h1', null, it.name), meta, plot, acts);
-  h.append(bg, c);
+  h.append(bg, c); h._it = it;
   if (it.kind === 'movie') {
     getVodInfo(it.id).then(d => {
       const i = d.info || {};
