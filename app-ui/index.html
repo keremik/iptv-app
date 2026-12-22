@@ -5406,6 +5406,12 @@ function showNet() {
     netBox = null;
     wrap.remove(); document.body.style.overflow = document.querySelector('.modal-wrap') ? 'hidden' : '';
     if (prev && prev.isConnected && prev !== document.body && usable(prev)) prev.focus({ preventScroll: true }); else restoreFocus(prev);
+    // Start ohne WLAN: vor dem Hinweis war noch nichts ausgewählt
+    const at = document.activeElement;
+    if ((!at || at === document.body) && layer() === document.body && $('#player').hidden && !$('#main').hidden) {
+      const f = panelOn() ? panelKey() : document.querySelector('#main .btn.play, #rows .card') || document.querySelector('#rows [data-nav]') || railOn() && railTarget();
+      if (f) f.focus({ preventScroll: true });
+    }
   });
   go.focus({ preventScroll: true });
 }
