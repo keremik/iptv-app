@@ -2196,7 +2196,7 @@ async function render(name, arg, spot) {
       rows.append(el('p', 'empty', accountProblem(info) ? accountProblem(info) + ' Ohne aktives Abo liefert der Anbieter keine Sender, Filme und Serien.' : v.empty || 'Hier gibt es noch nichts.'));
     // Fernbedienung: sofort eine sichtbare Auswahl (Abspielen oder erste Kachel), statt erst nach dem ersten Tastendruck
     // (auch wenn die Auswahl verloren ging: Einstellungen geschlossen, Seite neu aufgebaut)
-    const a = document.activeElement, back = spot && layer() === document.body && !panelOn() && (!inNav(a) || a === $('.links button.on')) ? findSpot(spot) : null;
+    const a = document.activeElement, back = spot && layer() === document.body && (!panelOn() || spot.chip) && (!inNav(a) || a === $('.links button.on')) ? findSpot(spot) : null;
     if (back) restoreFocus(back);
     else if (!a || a === document.body || a === $('#brand') || !a.isConnected || !a.getClientRects().length) {   // auch Taste der Suche, die gerade verschwunden ist
       const first = panelOn() ? panelKey() : main.querySelector('.hero .btn.play, #rows .card');
@@ -5868,6 +5868,7 @@ const itemKey = x => x ? (x.kind === 'resume' ? 'r' + x.e.key : x.kind + x.id) :
 const rowName = r => { const h = r && r.querySelector('h2'); return h && h.firstChild ? h.firstChild.textContent : null; };
 // Lage einer Kachel (Reihe bzw. Raster, Titel, Stelle), auch wenn sie nicht mehr auf der Seite ist
 function spotOf(c) {
+  if (c && c.matches && c.matches('#rows .recent .chip')) return { chip: c.textContent };   // Knopf über den Suchtreffern
   if (!c || !c.closest || !c.classList.contains('card') || c.isConnected && !c.closest('#rows')) return null;
   const grid = !!c.closest('.grid'), row = rowName(c.closest('.row'));
   return grid || row !== null ? { row: grid ? null : row, key: itemKey(c._it), at: Array.prototype.indexOf.call(c.parentNode.children, c) } : null;
@@ -5875,6 +5876,7 @@ function spotOf(c) {
 function findSpot(s) {
   const rows = $('#rows');
   if (!s || !rows) return null;
+  if (s.chip) return [].filter.call(rows.querySelectorAll('.recent .chip'), b => b.textContent === s.chip)[0] || null;
   const find = () => s.row === null ? rows.querySelector('.grid') : [].filter.call(rows.querySelectorAll('.row'), r => rowName(r) === s.row)[0];
   let box = find();
   while (!box && rows._more && rows._more()) box = find();   // Reihe weiter unten: bis dorthin aufbauen
