@@ -1368,7 +1368,7 @@ class MainActivity : AppCompatActivity() {
   private var prevName = ""
   private val digitGo = Runnable {
     val n = digits; digits = ""
-    if (n.isNotEmpty()) runJs("window.__player&&__player.num&&__player.num($n)")
+    if (n.isNotEmpty()) runJs("window.__player&&__player.num&&__player.num(${n.toInt()})")   // „010“ wäre in JavaScript die 8
   }
   // Ablauf eines Hinweises: den vorherigen Status (z. B. „Verbindung wird wiederhergestellt …“) wieder zeigen,
   // aber nur, wenn der Hinweis noch angezeigt wird (sonst hat ein neuerer Status ihn ersetzt).
