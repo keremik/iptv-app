@@ -3419,6 +3419,14 @@ function detailRow(title, note) {
   box.append(h, s);
   return { box, s };
 }
+// Details laden nach (Beschreibung, Folgen, Besetzung): wer schon weiter unten ist, behält seine Kachel an derselben Stelle im Bild
+function holdView(change) {
+  const a = document.activeElement, root = a && a.closest && a.closest('.modal-wrap'), y = root ? a.getBoundingClientRect().top : 0;
+  change();
+  if (!root || !a.isConnected) return;
+  const d = a.getBoundingClientRect().top - y;
+  if (Math.abs(d) > 1) root.scrollTop += d;
+}
 // Filmreihe und Besetzung in die geöffneten Details einsetzen (vor „Mehr wie dieser“)
 async function addExtras(it, inf, before) {
   const ex = await titleExtras(it, inf);
@@ -3435,7 +3443,7 @@ async function addExtras(it, inf, before) {
       c.onclick = () => showPerson(p);
       r.s.append(c);
     });
-    spot.append(r.box);
+    holdView(() => spot.append(r.box));
   }
   if (it.kind !== 'movie') return;
   const f = await filmSeries(it, ex), have = f ? f.parts.filter(x => x.it) : [];
@@ -3448,7 +3456,7 @@ async function addExtras(it, inf, before) {
     if (self) c.classList.add('self');
     r.s.append(c);
   });
-  spot.insertBefore(r.box, spot.firstChild);
+  holdView(() => spot.insertBefore(r.box, spot.firstChild));
 }
 // „Mehr mit …“: Filme und Serien dieser Person, die der Anbieter hat (bekannteste zuerst)
 async function showPerson(p) {
@@ -3566,26 +3574,30 @@ async function showDetails(it) {
       const d = await getVodInfo(it.id), i = d.info || {};
       if (d.movie_data && d.movie_data.container_extension) it.ext = d.movie_data.container_extension;
       if (i.genre) it.genre = i.genre;
-      putPlot(plot, i.plot || i.description || it.plot || '', () => deText(it, i));
-      fillMeta(meta, { ...it, year: year(i.releasedate) || it.year, rating: i.rating || it.rating, genre: i.genre, duration: i.duration });
-      sideInfo([['Besetzung', i.cast || i.actors], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
+      holdView(() => {
+        putPlot(plot, i.plot || i.description || it.plot || '', () => deText(it, i));
+        fillMeta(meta, { ...it, year: year(i.releasedate) || it.year, rating: i.rating || it.rating, genre: i.genre, duration: i.duration });
+        sideInfo([['Besetzung', i.cast || i.actors], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
+      });
       addTrailer(acts, it, year(i.releasedate) || it.year);
       addExtras(it, i, like).catch(() => {});
     } else {
       eps.append(el('div', 'spinner small'));
       const d = await getSeriesInfo(it.id), i = d.info || {};
-      putPlot(plot, i.plot || it.plot || '', () => deText(it, i));
       const seasons = seasonKeys(d);
       // Staffelzahl ohne Specials (Staffel 0): „2 Staffeln“ bei zwei echten, nur Specials ohne Angabe
-      fillMeta(meta, { ...it, year: year(i.releaseDate) || it.year, rating: i.rating || it.rating, genre: i.genre, seasons: seasons.filter(s => !isSpecial(s)).length });
-      sideInfo([['Besetzung', i.cast], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
+      holdView(() => {
+        putPlot(plot, i.plot || it.plot || '', () => deText(it, i));
+        fillMeta(meta, { ...it, year: year(i.releaseDate) || it.year, rating: i.rating || it.rating, genre: i.genre, seasons: seasons.filter(s => !isSpecial(s)).length });
+        sideInfo([['Besetzung', i.cast], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
+      });
       addTrailer(acts, it, year(i.releaseDate) || it.year);
       // Folgenliste und Abspielen-Knopf zeigen den Stand; nach dem Schauen (Player zu) neu zeichnen
       // keep: nach dem Markieren dieselbe Staffel zeigen und die Auswahl an derselben Stelle lassen
       const paint = keep => {
         if (!eps.isConnected) { detailsRefresh.delete(paint); return; }
         const hadFocus = eps.contains(document.activeElement);
-        renderEpisodes(eps, it, d, seasons, keep, paint);
+        holdView(() => renderEpisodes(eps, it, d, seasons, keep, paint));
         const kf = keep && keep.focus && eps.querySelector(keep.focus);
         if (kf) kf.focus({ preventScroll: true });
         else if (hadFocus) { const f = eps.querySelector('.ep.cur') || eps.querySelector('.ep'); if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'center' }); } }
