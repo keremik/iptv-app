@@ -802,8 +802,9 @@ window.__player = {
   },
   back: function () { closePlayer(); },
   // Sender gestört: automatisch auf eine andere Variante desselben Senders (oder einen Sender mit demselben Spiel)
-  failover: function (msg) { failover(msg); },
-  error: function (msg) { endLive(); toast('Wiedergabe-Fehler: ' + (msg || ''), true); closePlayer(); },
+  // (seq: hat man inzwischen umgeschaltet, gilt die Meldung nicht dem neuen Titel)
+  failover: function (msg, seq) { if (seq !== undefined && nativePlays >= 0 && +seq !== nativePlays) return; failover(msg); },
+  error: function (msg, seq) { if (seq !== undefined && nativePlays >= 0 && +seq !== nativePlays) return; endLive(); toast('Wiedergabe-Fehler: ' + (msg || ''), true); closePlayer(); },
   playing: function () { markPlaying(); },
   // Ton-Test beendet: eingestellten Versatz übernehmen
   avOffset: function (ms) { setAvOffsetUi(+ms || 0); toast('Ton-Versatz gespeichert: ' + avText(avOffset) + '.'); },
@@ -4405,10 +4406,11 @@ function failover(msg) {
     const list = np.list.slice();
     if (list.indexOf(next) < 0) list[np.idx >= 0 ? np.idx : 0] = next;
     const lbl = qualityOf(next).label;
-    pnote(next.name === np.it.name ? `${np.it.name} ist gestört. Weiter auf einer anderen Variante${lbl ? ' (' + lbl + ')' : ''}.`
-                                   : `${np.it.name} ist gestört. Weiter auf ${next.name}.`);
     playLive(next, list, { exact: true });
     nowPlaying.tried = tried;
+    // erst nach dem Start: ein neuer Titel räumt ältere Hinweise im Player weg
+    pnote(next.name === np.it.name ? `${np.it.name} ist gestört. Weiter auf einer anderen Variante${lbl ? ' (' + lbl + ')' : ''}.`
+                                   : `${np.it.name} ist gestört. Weiter auf ${next.name}.`);
   }).catch(() => window.__player.error(msg));
 }
 
