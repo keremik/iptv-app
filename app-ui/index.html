@@ -1091,8 +1091,9 @@ async function refreshLists(reason) {
           await writeList(action, t);
           if (listSeen[action] !== undefined && listSig(d) !== listSeen[action]) {
             changed = true;
-            delete memo[(action === CAT[k][0] ? 'c' : 'i') + k];
-            if (action === CAT[k][1]) delete ITEMS[k];
+            // auch bei neuen Kategorien die Titel neu prüfen (Pornografisches wird an der Kategorie erkannt)
+            if (action === CAT[k][0]) { delete memo['r' + k]; delete memo['c' + k]; }
+            delete memo['i' + k]; delete ITEMS[k];
           }
           listSeen[action] = listSig(d);
         } catch (e) {}
