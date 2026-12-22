@@ -393,6 +393,7 @@
   .login-card label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
   .login-card input { padding: 15px 16px; font-size: 16px; background: #333; border: 0; border-radius: 4px; }
   .login-card input:focus { background: #454545; outline: none; }
+  .tv .login-card input:focus { box-shadow: 0 0 0 3px #fff; }   /* vom Sofa aus war nur an der Helligkeit nicht zu sehen, welches Feld gewählt ist */
   .login-card .hint { color: #8c8c8c; font-size: 13px; line-height: 1.5; margin: 6px 0 0; }
   /* Einrichten mit dem Handy: QR-Code neben der Anmeldung */
   #login { flex-wrap: wrap; }
@@ -472,6 +473,7 @@
   .no-fv .chan:focus .cname { color: #fff; }
   .no-fv .ep:focus { background: #333; }
   .no-fv #menu button:focus { text-decoration: underline; outline: none; }
+  .tv #menu button:focus { background: #fff; color: #000; text-decoration: none; }
   /* kein "gap" in Flexbox: Abstände über Ränder */
   .no-gap nav > * + * { margin-left: 28px; }
   .no-gap .links > * + * { margin-left: 20px; }
