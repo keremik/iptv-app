@@ -1,3 +1,3 @@
-• Neuer Player: Titel oben, schmale Zeitleiste, Besetzung und unten die Folgen zum Auswählen.
-• Suche mit normaler Tastatur, neue Sprachsuche, deutsche Beschreibungen.
-• Startanimation läuft flüssig, auch während die App lädt.
+• Filme und Serien: Schalter Deutsch oder Türkisch, Kategorien nach Sprache getrennt.
+• Galatasaray hat ein eigenes Symbol in der Leiste, mit nächstem Spiel und Sendern.
+• Oben steht immer das breite Hintergrundbild, das kleine Titelbild blitzt nicht mehr auf.
