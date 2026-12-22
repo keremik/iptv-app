@@ -23,8 +23,8 @@ android {
     applicationId = "com.ipflix.app"
     minSdk = 21
     targetSdk = 34
-    versionCode = 37
-    versionName = "5.4"
+    versionCode = 38
+    versionName = "5.5"
   }
   buildTypes {
     getByName("release") {
@@ -47,6 +47,7 @@ dependencies {
   implementation("androidx.media3:media3-exoplayer:1.3.1")
   implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
   implementation("androidx.media3:media3-ui:1.3.1")
+  implementation("androidx.recyclerview:recyclerview:1.3.0")   // Folgenreihe im Player
 }
 
 // Oberfläche und Daten aus dem Hauptprojekt vor jedem Bau in die App kopieren,

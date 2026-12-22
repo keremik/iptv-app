@@ -67,6 +67,16 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 5.5: neuer Player, eigene Suchseite, deutsche Texte, Sprachsuche.**
+  - **Player:** Titel und Folge oben links, unten „Besetzung“, schmale Zeitleiste mit Zeiten und kleine Knöpfe (von vorn,
+    Untertitel, Ton). Bei Serien schauen darunter die Folgen der Staffel hervor: Runter fährt die Reihe hoch, OK startet die
+    Folge. Filme haben keine Folgenreihe, Live-TV auch keine Zeitleiste. „Besetzung“ braucht den TMDB-Schlüssel.
+  - **Suche:** links eine Tastatur in deutscher Anordnung, rechts sofort die Treffer. OK auf dem Suchtext öffnet die Tastatur von Android.
+  - **Deutsche Texte:** Liefert der Anbieter Beschreibung, Folgentitel oder Genre auf Englisch, zeigt die App den deutschen
+    Text von TMDB (TMDB-Schlüssel). Deutsche und türkische Texte bleiben, wie sie sind.
+  - **Sprachsuche:** hört direkt in der App zu (beim ersten Mal fragt Android nach dem Mikrofon). Geht das nicht, öffnet sich
+    das Sprachfenster von Google, sonst nennt eine Meldung den Grund.
+  - **Startanimation:** wird von Android gezeichnet und stockt nicht mehr, während die App ihre Listen lädt.
 - **Neu in 5.4: Suche nach Genre und Thema, Besetzung, Filmreihen, Ton und Untertitel je Serie.**
   - **Suche versteht Beschreibungen:** „Türkische Komödien“, „Kriegsfilm“ oder „ich möchte einen Film gucken, wo es um Autos
     geht“, getippt oder gesprochen. Die Titelsuche bleibt, wie sie ist; passt ein Wort zu beidem („Krieg“), stehen die Titel
@@ -164,5 +174,7 @@ android/make-version.sh tv.apk version.json
   `raw.githubusercontent.com`); dabei werden keine Zugangsdaten oder Verläufe übertragen.
 - Mit TMDB-Schlüssel fragt die App bei `api.themoviedb.org` nach Titeln, Personen und Genres (Top 10, Poster, Besetzung,
   Filmreihen, Genre-Suche). Dabei gehen Filmtitel und Suchthemen an TMDB, keine Zugangsdaten und kein Verlauf.
+- Die Sprachsuche braucht die Mikrofon-Erlaubnis. Zugehört wird nur, solange „Sprich jetzt“ zu sehen ist; die Erkennung
+  übernimmt der Sprachdienst des Geräts (meist Google), die App speichert keine Aufnahmen.
 - Alle Anzeigetexte des Anbieters werden als Text gesetzt, nie als HTML ausgeführt; die Oberfläche hat eine
   Content-Security-Policy.

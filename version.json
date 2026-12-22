@@ -1,7 +1,7 @@
 {
-  "code": 37,
-  "name": "5.4",
-  "size": 6159372,
-  "sha256": "c96223af9847c334c5eaa396db933fd314c2a2b219214db64117ee3d7c6e85fd",
-  "notes": "• Suche nach Genre und Thema: „türkische Komödien“, „Kriegsfilm“, „Film über Autos“.\n• Details zeigen Besetzung und Filmreihe, im Abspann kommt der nächste Teil.\n• Ton und Untertitel gelten für die ganze Serie, Untertitel mit Farbe und Hintergrund."
+  "code": 38,
+  "name": "5.5",
+  "size": 6200539,
+  "sha256": "701f9365aa4bbeb1b6391810d34990f382102940cc1ca1c0aa3dbeffe936c6bb",
+  "notes": "• Neuer Player: Titel oben, schmale Zeitleiste, Besetzung und unten die Folgen zum Auswählen.\n• Suche mit normaler Tastatur, neue Sprachsuche, deutsche Beschreibungen.\n• Startanimation läuft flüssig, auch während die App lädt."
 }

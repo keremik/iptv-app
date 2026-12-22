@@ -5,6 +5,14 @@
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
   <!-- Update aus der App heraus (Updater.kt); Android fragt vor jeder Installation nach -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <!-- Sprachsuche: Android fragt beim ersten Mal nach; ohne Erlaubnis geht alles andere weiter -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+  <!-- ab Android 11 sieht eine App den Spracherkennungs-Dienst nur, wenn sie ihn hier nennt -->
+  <queries>
+    <intent><action android:name="android.speech.RecognitionService"/></intent>
+    <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH"/></intent>
+  </queries>
   <uses-feature android:name="android.software.leanback" android:required="false"/>
   <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
   <application

@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
   private lateinit var titleView: TextView
   private lateinit var subtitleView: TextView
   private lateinit var infoBar: View
+  private lateinit var ui: PlayerUi
   private var player: ExoPlayer? = null
   private lateinit var assetLoader: WebViewAssetLoader
   private val main = Handler(Looper.getMainLooper())
@@ -463,11 +464,9 @@ class MainActivity : AppCompatActivity() {
     }
     playerView = PlayerView(this).apply {
       player = this@MainActivity.player
-      useController = true
-      controllerShowTimeoutMs = 5000
+      useController = false                // eigene Bedienung: PlayerUi
       resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
       setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
-      setShowSubtitleButton(true)          // Untertitel-Knopf (CC): an/aus und Sprache wählen
       setBackgroundColor(Color.BLACK)
       isFocusable = true
       isFocusableInTouchMode = true
@@ -479,21 +478,27 @@ class MainActivity : AppCompatActivity() {
       setBackgroundColor(Color.BLACK)
     }
     overlay.addView(playerView, matchParent())
+    ui = PlayerUi(this, uiHost)
 
     val bar = LinearLayout(this).apply {
       visibility = View.GONE
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(28), dp(18), dp(28), dp(18))
-      setBackgroundColor(0xB3000000.toInt())
+      setPadding(dp(48), dp(30), dp(48), dp(56))
+      background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xCC0A0F1E.toInt(), 0x000A0F1E))
     }
-    titleView = TextView(this).apply { setTextColor(Color.WHITE); textSize = 20f }
-    subtitleView = TextView(this).apply { setTextColor(0xFFB3B3B3.toInt()); textSize = 14f; visibility = View.GONE }
-    qualityView = TextView(this).apply { setTextColor(0xFF8C8C8C.toInt()); textSize = 13f; visibility = View.GONE }
+    fun line(size: Float, color: Int, bold: Boolean) = TextView(this).apply {
+      setTextColor(color); textSize = size; if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
+      setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
+    }
+    titleView = line(28f, Color.WHITE, true)
+    subtitleView = line(16f, Color.WHITE, true).apply { visibility = View.GONE }
+    qualityView = line(13f, 0xFFC4C8D2.toInt(), false).apply { visibility = View.GONE }
     bar.addView(titleView)
     bar.addView(subtitleView)
     bar.addView(qualityView)
     overlay.addView(bar, FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+    overlay.addView(ui, matchParent())
     skipView = TextView(this).apply {
       setTextColor(Color.WHITE); textSize = 24f
       setPadding(dp(26), dp(14), dp(26), dp(14))
@@ -519,8 +524,9 @@ class MainActivity : AppCompatActivity() {
         if (isLive) return false
         skip(if (e.x < playerView.width / 2f) -1 else 1); return true
       }
+      override fun onSingleTapConfirmed(e: MotionEvent): Boolean { if (ui.shown) ui.hide() else ui.show(); return true }
     })
-    playerView.setOnTouchListener { _, e -> taps.onTouchEvent(e); false }
+    playerView.setOnTouchListener { _, e -> taps.onTouchEvent(e); true }
     // Senderliste links (OK im Live-TV), wie bei TiviMate
     chanPanel = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
@@ -584,17 +590,45 @@ class MainActivity : AppCompatActivity() {
     })
     root.addView(overlay, matchParent())
     infoBar = bar
-    // Titel/Programm nur zusammen mit der Steuerung zeigen (und kurz nach Start oder Senderwechsel)
-    playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
-      if (v == View.VISIBLE) showInfo(0) else showInfo(1500)
-    })
-
+    showSplash()
     setContentView(root)
     // Fernbedienung soll sofort in der Oberflaeche landen (sonst reagiert der erste Tastendruck nicht)
     webView.requestFocus()
     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
     webView.loadUrl("https://" + WebViewAssetLoader.DEFAULT_DOMAIN + "/assets/web/index.html")
     updater.cleanup()
+  }
+
+  // ---------- Startanimation ----------
+  // Der Schriftzug wird von Android selbst gezeichnet: Er läuft flüssig, auch während die Oberfläche startet und Listen lädt.
+  private var splash: View? = null
+  private var splashAt = 0L
+  private val splashOff = Runnable { hideSplash() }
+  private fun showSplash() {
+    fun art(res: Int) = android.widget.ImageView(this).apply { setImageResource(res) }
+    val logo = art(R.drawable.splash_logo); val line = art(R.drawable.splash_line).apply { alpha = 0f }
+    val v = FrameLayout(this).apply {
+      setBackgroundColor(Color.BLACK)
+      addView(logo, FrameLayout.LayoutParams(dp(540), dp(216), Gravity.CENTER))
+      addView(line, FrameLayout.LayoutParams(dp(180), dp(4), Gravity.CENTER).apply { topMargin = dp(82) })
+    }
+    splash = v; root.addView(v, matchParent())
+    v.post {
+      splashAt = SystemClock.uptimeMillis()
+      (logo.drawable as? android.graphics.drawable.Animatable)?.start()
+      (line.drawable as? android.graphics.drawable.Animatable)?.start()
+      line.animate().alpha(1f).setStartDelay(1100).setDuration(300).start()
+    }
+    main.postDelayed(splashOff, 15_000)      // Notausgang, falls die Oberfläche sich nicht meldet
+  }
+  // Startseite steht: ausblenden, aber den Schriftzug erst zu Ende laufen lassen
+  private fun hideSplash() {
+    val v = splash ?: return
+    val rest = if (splashAt == 0L) 1300L else splashAt + 1300 - SystemClock.uptimeMillis()
+    main.removeCallbacks(splashOff)
+    if (rest > 0) { main.postDelayed(splashOff, rest); return }
+    splash = null
+    v.animate().alpha(0f).setDuration(300).withLayer().withEndAction { root.removeView(v) }.start()
   }
 
   // Holt eine Adresse beim Anbieter (folgt Weiterleitungen, auch auf IP-Adressen) und gibt sie an die Oberflaeche.
@@ -909,6 +943,10 @@ class MainActivity : AppCompatActivity() {
   }
 
   private val playerListener = object : Player.Listener {
+    override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) {
+      ui.paused(!on && playerOpen && !stillAsk)
+      if (!on && playerOpen && !stillAsk && trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) ui.show()
+    }
     override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { applyWants() }
     override fun onPlayerError(error: PlaybackException) {
       val p = player
@@ -1120,12 +1158,24 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun nextPart(label: String) { main.post { nextHead = "Nächster Teil"; nextLabel = label } }
     // gelerntes Intro dieser Serie (Sekunden): Knopf "Intro überspringen" in diesem Bereich
     @JavascriptInterface fun intro(startSec: Int, endSec: Int) { main.post { if (endSec > startSec) { introS = startSec * 1000L; introE = endSec * 1000L } } }
+    @JavascriptInterface fun splashDone() { main.post { hideSplash() } }
     @JavascriptInterface fun voice(lang: String) { main.post { startVoice(lang) } }
+    @JavascriptInterface fun voiceStop() { main.post { endVoice() } }
+    // Reihe „Folgen“ und Besetzung im Player: { h: Überschrift, l: [{ t, s, i: Bild, p: Fortschritt, c: läuft gerade }] } bzw. [{ t, s, i }]
+    @JavascriptInterface fun episodes(json: String) {
+      val o = try { org.json.JSONObject(json) } catch (e: Exception) { return }
+      val l = try { parseCards(o.optJSONArray("l")) } catch (e: Exception) { return }
+      main.post { if (overlay.visibility == View.VISIBLE && !isLive) { ui.setEpisodes(o.optString("h", "Folgen"), l); overlay.post { liftHints() } } }
+    }
+    @JavascriptInterface fun cast(json: String) {
+      val l = try { parseCards(org.json.JSONArray(json)) } catch (e: Exception) { return }
+      main.post { if (overlay.visibility == View.VISIBLE && !isLive) ui.setCast(l) }
+    }
     @JavascriptInterface fun subtitle(text: String) {
       main.post {
         subtitleView.text = text
         subtitleView.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-        if (overlay.visibility == View.VISIBLE && text.isNotEmpty() && !playerView.isControllerFullyVisible) showInfo(6000)
+        if (overlay.visibility == View.VISIBLE && text.isNotEmpty() && !ui.shown) showInfo(6000)
       }
     }
   }
@@ -1154,8 +1204,7 @@ class MainActivity : AppCompatActivity() {
     retryTask?.let { main.removeCallbacks(it) }; retryTask = null
     showStatus(null)
     titleView.text = title
-    // Zeitbalken mit der Fernbedienung: links/rechts verschiebt um 10 s
-    playerView.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.setKeyTimeIncrement(10_000)
+    ui.hide(); ui.start(live)
     main.removeCallbacks(restoreLater)
     subtitleView.text = ""; subtitleView.visibility = View.GONE
     p.setMediaItem(MediaItem.fromUri(url))
@@ -1180,7 +1229,39 @@ class MainActivity : AppCompatActivity() {
     startTimer()
   }
 
-  private val hideInfo = Runnable { if (!playerView.isControllerFullyVisible) infoBar.visibility = View.GONE }
+  // Bedienung im Player (PlayerUi): Daten und Aktionen
+  private val uiHost = object : PlayerUi.Host {
+    override fun uiPosition() = player?.currentPosition ?: 0L
+    override fun uiDuration() = player?.duration?.takeIf { it > 0 } ?: 0L
+    override fun uiBuffered() = player?.bufferedPosition ?: 0L
+    override fun uiPlaying() = player?.playWhenReady == true
+    override fun uiSeek(ms: Long) { player?.seekTo(ms) }
+    override fun uiAction(id: Int) { when (id) {
+      PlayerUi.RESTART -> { player?.let { it.seekTo(0); it.play() }; ui.hide() }
+      PlayerUi.TEXT -> { swallowOkUp = true; showTracks(C.TRACK_TYPE_TEXT) }
+      PlayerUi.AUDIO -> { swallowOkUp = true; showTracks(C.TRACK_TYPE_AUDIO) }
+      PlayerUi.CHANNELS -> { swallowOkUp = true; showChannels() }
+    } }
+    override fun uiEpisode(i: Int) { ui.hide(); swallowOkUp = true; reportTime(); runJs("window.__player&&__player.episode&&__player.episode($i)") }
+    override fun uiPerson(i: Int) {
+      reportTime(); hidePlayer()
+      runJs("window.__player&&__player.back&&__player.back()"); runJs("window.__player&&__player.person&&__player.person($i)")
+    }
+    // Titel/Programm zusammen mit der Bedienung zeigen (und kurz nach Start oder Senderwechsel)
+    override fun uiShown(on: Boolean) { if (on) showInfo(0) else if (!syncTest) showInfo(300); overlay.post { liftHints() } }
+  }
+  // Hinweise und Knöpfe unten rechts stehen über der Zeitleiste, solange die Bedienung sichtbar ist
+  private fun liftHints() {
+    val h = if (ui.shown) ui.height() + dp(14) else 0
+    for ((v, base) in listOf(statusView to 60, nextView to 56, introView to 56)) {
+      val lp = v.layoutParams as FrameLayout.LayoutParams; val m = maxOf(dp(base), h)
+      if (lp.bottomMargin != m) { lp.bottomMargin = m; v.layoutParams = lp }
+    }
+  }
+  private fun parseCards(a: org.json.JSONArray?) = (0 until (a?.length() ?: 0)).map { i ->
+    val o = a!!.getJSONObject(i); PlayerUi.Card(o.optString("t"), o.optString("s"), o.optString("i"), o.optInt("p"), o.optBoolean("c")) }
+
+  private val hideInfo = Runnable { if (!ui.shown) infoBar.visibility = View.GONE }
   // ms = 0: sichtbar lassen (Steuerung offen); sonst nach ms ausblenden
   private fun showInfo(ms: Long) {
     main.removeCallbacks(hideInfo)
@@ -1199,8 +1280,7 @@ class MainActivity : AppCompatActivity() {
   }
   // In den Knöpfen der Steuerleiste bewegen (Zahnrad: Tonspur/Untertitel)
   private fun focusButtons() {
-    playerView.showController()
-    (playerView.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause))?.requestFocus()
+    ui.focusIcons()
   }
   private fun skip(dir: Int, sec: Int = 10) {
     val p = player ?: return
@@ -1218,7 +1298,7 @@ class MainActivity : AppCompatActivity() {
       skipView.layoutParams = this
     }
     skipView.visibility = View.VISIBLE
-    playerView.showController()       // Fortschrittsbalken mit Zeit sichtbar, wie bei Netflix
+    ui.show()       // Fortschrittsbalken mit Zeit sichtbar, wie bei Netflix
     main.removeCallbacks(endSkip); main.postDelayed(endSkip, 1300)
   }
 
@@ -1226,7 +1306,7 @@ class MainActivity : AppCompatActivity() {
   private val hideChans = Runnable { hideChannels() }
   private fun bumpChanTimer() { main.removeCallbacks(hideChans); main.postDelayed(hideChans, 20_000) }
   private fun showChannels() {
-    if (chanItems.isEmpty()) { playerView.showController(); return }
+    if (chanItems.isEmpty()) { ui.show(); return }
     val rows = (if (chanHasPrev) listOf("↩  Vorheriger Sender: $prevName") else emptyList()) + chanItems
     chanList.adapter = object : android.widget.BaseAdapter() {
       override fun getCount() = rows.size
@@ -1238,12 +1318,12 @@ class MainActivity : AppCompatActivity() {
         }
         tv.text = rows[i]
         val cur = i == chanIdx + (if (chanHasPrev) 1 else 0)
-        tv.setTextColor(if (cur) 0xFFE50914.toInt() else Color.WHITE)
+        tv.setTextColor(if (cur) 0xFFFF6B70.toInt() else Color.WHITE)
         tv.setTypeface(null, if (cur) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         return tv
       }
     }
-    playerView.hideController()
+    ui.hide()
     chanPanel.visibility = View.VISIBLE
     chanList.requestFocus()
     chanList.setSelection(chanIdx + (if (chanHasPrev) 1 else 0))
@@ -1346,11 +1426,11 @@ class MainActivity : AppCompatActivity() {
       override fun getView(i: Int, cv: View?, parent: ViewGroup?): View {
         val tv = (cv as? TextView) ?: TextView(this@MainActivity).apply { textSize = 17f; setPadding(dp(14), dp(11), dp(14), dp(11)) }
         tv.text = (if (i == chosen) "✓  " else "     ") + rows[i]
-        tv.setTextColor(if (i == chosen) 0xFFE50914.toInt() else Color.WHITE)
+        tv.setTextColor(if (i == chosen) 0xFFFF6B70.toInt() else Color.WHITE)
         return tv
       }
     }
-    playerView.hideController()
+    ui.hide()
     trackPanel.visibility = View.VISIBLE
     trackList.requestFocus()
     trackList.setSelection(sel)
@@ -1450,7 +1530,7 @@ class MainActivity : AppCompatActivity() {
     main.removeCallbacks(noticeOff); noticeText = null; statusBeforeNotice = null
     main.removeCallbacks(bgRelease); bgStopped = false
     reportQuality(true)
-    endSyncTest()
+    endSyncTest(); ui.hide()
     if (sleepAt > 0) { sleepAt = 0; sleepWarned = false; main.removeCallbacks(sleepTick) }
     playerOpen = false
     qUrl = ""
@@ -1586,11 +1666,9 @@ class MainActivity : AppCompatActivity() {
           return true
         }
       }
-      // Leiste sichtbar (auch während sie noch einblendet); "fully visible" ist beim Einblenden noch falsch
-      val ctrl = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility == View.VISIBLE
-      val f = playerView.findFocus()
+      val ctrl = ui.shown
       val skipping = skipActive && !isLive && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
-      val inButtons = ctrl && f != null && f !== playerView && !skipping     // Nutzer bewegt sich in den Knöpfen (z. B. Zahnrad für Tonspur)
+      val inButtons = ui.inButtons && !skipping     // Nutzer bewegt sich in den Knöpfen, der Besetzung oder den Folgen
       val first = down && event.repeatCount == 0
       // Wiedergabe-Tasten (Play/Pause der Fernbedienung) wirken immer: auch bei offener Senderliste oder Tonspur-Menü
       // und wenn ein Knopf der Leiste ausgewählt ist (vorher ging die Taste dort ins Leere)
@@ -1598,18 +1676,18 @@ class MainActivity : AppCompatActivity() {
         if (first && p != null) {
           val playing = p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)
           if (k == KeyEvent.KEYCODE_MEDIA_PLAY || (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && !playing)) p.play() else p.pause()
-          if (trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) playerView.showController()
+          if (trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) ui.show()
         }
         return true
       }
       // "Nächste Folge" / "Intro überspringen" sichtbar: OK gilt diesem Knopf, auch wenn die Leiste gerade
       // eingeblendet ist (außer man hat dort bewusst einen anderen Knopf als Play/Pause gewählt)
       val okKey0 = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
-      val onDefault = f == null || f === playerView || f.id == androidx.media3.ui.R.id.exo_play_pause || !ctrl
+      val onDefault = !inButtons
       if (okKey0 && !down && swallowOkUp && trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) { swallowOkUp = false; return true }
       if (okKey0 && onDefault && trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) {
         if (introView.visibility == View.VISIBLE && p != null) {
-          if (first) { introView.visibility = View.GONE; introDismissed = true; p.seekTo(introE); playerView.hideController(); swallowOkUp = true }
+          if (first) { introView.visibility = View.GONE; introDismissed = true; p.seekTo(introE); ui.hide(); swallowOkUp = true }
           return true
         }
         if (nextView.visibility == View.VISIBLE) {
@@ -1650,7 +1728,7 @@ class MainActivity : AppCompatActivity() {
         if (first && !inButtons && nextView.visibility == View.VISIBLE) { nextDismissed = true; nextView.visibility = View.GONE; return true }
         if (first && !inButtons && introView.visibility == View.VISIBLE) { introDismissed = true; introView.visibility = View.GONE; return true }
         if (first) {
-          if (inButtons) { playerView.hideController(); playerView.requestFocus() }   // PlayerView selbst, nicht ein Knopf
+          if (inButtons) ui.back()
           else { reportTime(); hidePlayer(); runJs("window.__player&&__player.back&&__player.back()") }
         }
         return true
@@ -1663,47 +1741,26 @@ class MainActivity : AppCompatActivity() {
           KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (isLive) { runJs("window.__player&&__player.switch&&__player.switch(-1)"); return true }
         }
       }
-      // In den Knöpfen: Android selbst die Auswahl bewegen lassen (links/rechts/hoch/runter zwischen Knöpfen,
-      // Zeitbalken und Zahnrad). Vorher wurde jede Taste hier "verschluckt", dadurch blieb die Auswahl hängen.
+      // In den Knöpfen, der Besetzung oder den Folgen: PlayerUi führt die Auswahl selbst
       // (Spul-Tasten gehören immer zum Überspringen unten, auch wenn ein Knopf ausgewählt ist)
-      if (inButtons && f != null && k != KeyEvent.KEYCODE_MEDIA_FAST_FORWARD && k != KeyEvent.KEYCODE_MEDIA_REWIND) {
-        // Der Player fängt Pfeiltasten ab, solange seine Leiste noch einblendet (bei laufendem Film ständig).
-        // Deshalb bewegt die App die Auswahl selbst: zwischen Knöpfen, Zeitbalken und Zahnrad.
+      if (inButtons && k != KeyEvent.KEYCODE_MEDIA_FAST_FORWARD && k != KeyEvent.KEYCODE_MEDIA_REWIND) {
         val dir = when (k) {
           KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT; KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
           KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP; KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN; else -> 0
         }
         if (dir != 0) {
-          if (down) {
-            playerView.showController()                     // Leiste bleibt offen, solange bedient wird
-            if (f is androidx.media3.ui.DefaultTimeBar && (dir == View.FOCUS_LEFT || dir == View.FOCUS_RIGHT)) {
-              f.onKeyDown(k, event)                         // Zeitbalken: links/rechts = 10 s schieben
-            } else {
-              val nx = android.view.FocusFinder.getInstance().findNextFocus(playerView, f, dir)
-              if (DEBUG_LOG) android.util.Log.d("IPFLIX", "nav dir=$dir from=${resources.getResourceEntryName(f.id.takeIf { it > 0 } ?: android.R.id.content)} to=${nx?.let { if (it.id > 0) resources.getResourceEntryName(it.id) else it.javaClass.simpleName }}")
-              nx?.requestFocus()
-            }
-          }
+          // hoch/runter nur einmal je Druck, links/rechts blättert beim Halten weiter
+          if (down && (first || dir == View.FOCUS_LEFT || dir == View.FOCUS_RIGHT)) { ui.move(dir); overlay.post { liftHints() } }
           return true
         }
-        val okKey = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
-        if (okKey) {
-          if (first) {
-            when (f.id) {
-              androidx.media3.ui.R.id.exo_subtitle -> { swallowOkUp = true; showTracks(C.TRACK_TYPE_TEXT) }
-              androidx.media3.ui.R.id.exo_settings -> { swallowOkUp = true; showTracks(C.TRACK_TYPE_AUDIO) }
-              else -> { playerView.showController(); if (f !is androidx.media3.ui.DefaultTimeBar) f.performClick() }
-            }
-          }
-          return true
-        }
+        if (okKey0) { if (first) ui.activate(); return true }
         return super.dispatchKeyEvent(event)
       }
       val isOk = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                  k == KeyEvent.KEYCODE_SPACE
       when (k) {
         KeyEvent.KEYCODE_DPAD_UP -> {
-          if (first) { if (isLive && !ctrl) runJs("window.__player&&__player.switch&&__player.switch(1)") else playerView.showController() }
+          if (first) { if (isLive && !ctrl) runJs("window.__player&&__player.switch&&__player.switch(1)") else if (ctrl) ui.focusTop() else ui.show() }
           return true
         }
         KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -1713,7 +1770,7 @@ class MainActivity : AppCompatActivity() {
         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> {
           if (down) {
             // Live: nur spulen, wenn der Anbieter ein Zeitfenster liefert; sonst Leiste zeigen
-            if (isLive && p?.isCurrentMediaItemSeekable != true) { if (first) playerView.showController() }
+            if (isLive && p?.isCurrentMediaItemSeekable != true) { if (first) ui.focusIcons() }
             else {
               // Filme/Serien: jeder Druck 10 s; gedrückt halten spult immer schneller (30 s, dann 60 s)
               val now = SystemClock.uptimeMillis()
@@ -1731,7 +1788,7 @@ class MainActivity : AppCompatActivity() {
         // OK: Live = Senderliste öffnen; Filme = Pause/Weiter
         if (first && p != null) {
           if (isLive && !ctrl) { swallowOkUp = true; showChannels() }
-          else { if (p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)) p.pause() else p.play(); playerView.showController() }
+          else { if (p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)) p.pause() else p.play(); ui.show() }
         }
         return true
       }
@@ -1811,35 +1868,122 @@ class MainActivity : AppCompatActivity() {
       if (p != null && !isLive && overlay.visibility == View.VISIBLE) {
         reload(play = false, atMs = bgPosMs)
         main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000)
-        playerView.showController()
+        ui.show()
       }
     }
   }
 
   // ---------- Sprachsuche ----------
-  private fun startVoice(lang: String) {
-    val tag = when (lang) { "tr" -> "tr-TR"; "en" -> "en-US"; "fr" -> "fr-FR"; "es" -> "es-ES"; "it" -> "it-IT"; "pl" -> "pl-PL"
-                             "nl" -> "nl-NL"; "pt" -> "pt-PT"; "ru" -> "ru-RU"; "ar" -> "ar-SA"; else -> "de-DE" }
-    val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-      putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-      putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, tag)
-      putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Film, Serie oder Sender sagen")
-    }
-    try { @Suppress("DEPRECATION") startActivityForResult(i, VOICE_REQ) }
-    catch (e: Exception) { runJs("window.toast&&toast('Sprachsuche ist auf diesem Gerät nicht verfügbar. Tipp: das Mikrofon auf der Bildschirmtastatur nutzen.',true)") }
+  // Zuerst die Spracherkennung direkt (SpeechRecognizer, Anzeige „Sprich jetzt“ in der Oberfläche). Geht das auf dem
+  // Gerät nicht, das Spracheingabe-Fenster von Google. Klappt beides nicht, sagt die Oberfläche es mit Grund.
+  private var speech: android.speech.SpeechRecognizer? = null
+  private var voiceTag = "de-DE"
+  private var voiceWhy = ""        // warum der direkte Weg nicht ging (steht in der Meldung)
+  private var voiceWindowAt = 0L
+  private val voiceGuard = Runnable { voiceFailed("Zeit") }
+
+  private fun voiceUi(state: String, text: String = "") = runJs("window.__player&&__player.voiceUi&&__player.voiceUi(" + jsStr(state) + "," + jsStr(text) + ")")
+  private fun voiceIntent() = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, voiceTag)
+    putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Film, Serie oder Sender sagen")
   }
+
+  private fun startVoice(lang: String) {
+    voiceTag = when (lang) { "tr" -> "tr-TR"; "en" -> "en-US"; "fr" -> "fr-FR"; "es" -> "es-ES"; "it" -> "it-IT"; "pl" -> "pl-PL"
+                             "nl" -> "nl-NL"; "pt" -> "pt-PT"; "ru" -> "ru-RU"; "ar" -> "ar-SA"; else -> "de-DE" }
+    voiceWhy = ""
+    if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) return voiceFailed("kein Dienst")
+    if (android.os.Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), VOICE_REQ)
+      return
+    }
+    listen()
+  }
+
+  override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, res: IntArray) {
+    super.onRequestPermissionsResult(req, perms, res)
+    if (req != VOICE_REQ || res.isEmpty()) return
+    if (res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) listen() else voiceFailed("Mikrofon nicht erlaubt")
+  }
+
+  private fun listen() {
+    endVoice()
+    val sr = try { android.speech.SpeechRecognizer.createSpeechRecognizer(this) } catch (e: Exception) { return voiceFailed("Start") }
+    speech = sr
+    fun texts(b: Bundle?) = b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { !it.isNullOrBlank() }
+    sr.setRecognitionListener(object : android.speech.RecognitionListener {
+      private var heard = ""
+      private fun mine() = speech === sr
+      override fun onReadyForSpeech(p: Bundle?) { if (mine()) { voiceUi("listen"); guard(15_000) } }
+      override fun onBeginningOfSpeech() { if (mine()) guard(20_000) }
+      override fun onRmsChanged(v: Float) {}
+      override fun onBufferReceived(b: ByteArray?) {}
+      override fun onEndOfSpeech() { if (mine()) { voiceUi("work", heard); guard(10_000) } }
+      override fun onPartialResults(b: Bundle?) { if (mine()) texts(b)?.let { heard = it; voiceUi("partial", it) } }
+      override fun onEvent(t: Int, b: Bundle?) {}
+      override fun onResults(b: Bundle?) {
+        if (!mine()) return
+        val t = texts(b) ?: heard
+        endVoice()
+        if (t.isBlank()) voiceUi("error", "Nichts verstanden. Bitte noch einmal versuchen.") else voiceResult(t)
+      }
+      override fun onError(code: Int) {
+        if (!mine()) return
+        endVoice()
+        when (code) {
+          android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+            if (heard.isNotBlank()) voiceResult(heard) else voiceUi("error", "Nichts verstanden. Bitte noch einmal versuchen und nah am Mikrofon der Fernbedienung sprechen.")
+          android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT, android.speech.SpeechRecognizer.ERROR_SERVER ->
+            voiceUi("error", "Die Spracherkennung von Google antwortet nicht. Bitte die Internetverbindung prüfen.")
+          else -> voiceFailed("Fehler $code")
+        }
+      }
+    })
+    voiceUi("wait")
+    guard(8_000)
+    try { sr.startListening(voiceIntent().putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra("calling_package", packageName)) }
+    catch (e: Exception) { voiceFailed("Start") }
+  }
+  private fun guard(ms: Long) { main.removeCallbacks(voiceGuard); main.postDelayed(voiceGuard, ms) }
+
+  private fun endVoice() {
+    main.removeCallbacks(voiceGuard)
+    val sr = speech ?: return
+    speech = null
+    try { sr.cancel() } catch (e: Exception) {}
+    try { sr.destroy() } catch (e: Exception) {}   // manche Geräte melden hier „Service not registered“
+  }
+  private fun voiceResult(t: String) {
+    voiceUi("end")
+    runJs("window.__player&&__player.voice&&__player.voice(" + jsStr(t) + ")")
+  }
+  // Der direkte Weg ging nicht: Spracheingabe-Fenster von Google versuchen
+  private fun voiceFailed(why: String) {
+    endVoice()
+    voiceWhy = why
+    voiceUi("end")
+    voiceWindowAt = SystemClock.uptimeMillis()
+    try { @Suppress("DEPRECATION") startActivityForResult(voiceIntent(), VOICE_REQ) } catch (e: Exception) { voiceGaveUp() }
+  }
+  private fun voiceGaveUp() = voiceUi("none", voiceWhy)
+
   @Deprecated("startActivityForResult")
   override fun onActivityResult(req: Int, res: Int, data: Intent?) {
     @Suppress("DEPRECATION") super.onActivityResult(req, res, data)
-    if (req != VOICE_REQ || res != RESULT_OK) return
-    val text = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
-    runJs("window.__player&&__player.voice&&__player.voice(" + jsStr(text) + ")")
+    if (req != VOICE_REQ) return
+    val text = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull { !it.isNullOrBlank() }
+    if (res == RESULT_OK && text != null) return voiceResult(text)
+    // sofort wieder zu: das Fenster gibt es zwar, es funktioniert auf diesem Gerät aber nicht. Sonst hat man selbst abgebrochen.
+    if (SystemClock.uptimeMillis() - voiceWindowAt < 1500 || res != RESULT_CANCELED) voiceGaveUp()
   }
 
   override fun onDestroy() {
+    endVoice()
     closeBrowser()
     try { pair.stop() } catch (e: Exception) {}
     try { updater.close() } catch (e: Exception) {}
+    ui.close()
     try { probeExec.shutdownNow() } catch (e: Exception) {}   // sonst bleibt bei jedem Neuaufbau ein Thread zurück
     main.removeCallbacksAndMessages(null)
     player?.release(); player = null
