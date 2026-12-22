@@ -788,10 +788,10 @@ class MainActivity : AppCompatActivity() {
     val msg = if (err != null) friendlyError(err) else "Der Stream hat aufgehört zu senden."
     if (isLive) {
       showStatus("Sender gestört, suche gleichwertigen Ersatz …")
-      runJs("window.__player&&__player.failover?__player.failover(" + jsStr(msg) + "):(window.__player&&__player.error&&__player.error(" + jsStr(msg) + "))")
+      runJs("window.__player&&__player.failover?__player.failover(" + jsStr(msg) + ",$shownSeq):(window.__player&&__player.error&&__player.error(" + jsStr(msg) + ",$shownSeq))")
     } else {
       hidePlayer()
-      runJs("window.__player&&__player.error&&__player.error(" + jsStr(msg) + ")")
+      runJs("window.__player&&__player.error&&__player.error(" + jsStr(msg) + ",$shownSeq)")
     }
   }
 
@@ -982,7 +982,8 @@ class MainActivity : AppCompatActivity() {
       if (isPlaying) {
         runJs("window.__player&&__player.playing&&__player.playing()")
         if (stillAsk) { stillAsk = false; lastInputAt = SystemClock.uptimeMillis() }
-        showStatus(null)
+        // ein Hinweis mit Ablaufzeit (z. B. „Weiter auf …“) bleibt stehen, bis er gelesen werden konnte
+        if (noticeText != null && statusText == noticeText) statusBeforeNotice = null else showStatus(null)
         measureFps()
         startQuality()
         // stabil gelaufen: Zähler für Wiederholversuche zurücksetzen
@@ -1221,6 +1222,7 @@ class MainActivity : AppCompatActivity() {
     urlIdx = 0; attempts = 0; authRetry = false; stallSince = 0
     lastBuffered = 0; lastProgress = SystemClock.uptimeMillis(); loadStartAt = lastProgress
     retryTask?.let { main.removeCallbacks(it) }; retryTask = null
+    main.removeCallbacks(noticeOff); noticeText = null; statusBeforeNotice = null
     showStatus(null)
     titleView.text = title
     ui.hide(); ui.start(live)
