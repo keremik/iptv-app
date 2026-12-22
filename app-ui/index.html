@@ -98,7 +98,7 @@
   #spot::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
                  background: linear-gradient(90deg, var(--bg) 26%, rgba(20,20,20,.75) 44%, rgba(20,20,20,0) 70%), linear-gradient(to top, var(--bg), rgba(20,20,20,0) 30%); }
   #spot .sinfo { position: absolute; z-index: 1; left: var(--pad); bottom: 4vh; width: 46%; }
-  #spot h1 { font-size: 40px; font-size: clamp(24px, 3.2vw, 46px); line-height: 1.08; margin: 0 0 8px; text-shadow: 2px 2px 6px rgba(0,0,0,.5);
+  #spot h1 { font-size: 40px; font-size: clamp(24px, 3.2vw, 46px); line-height: 1.2; margin: 0 0 6px;   /* 1.2: sonst schauen Punkte und Häkchen (İ, Ü, Ğ) der abgeschnittenen Zeile unten heraus */ text-shadow: 2px 2px 6px rgba(0,0,0,.5);
              display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   #spot .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
   #spot .badges span { font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 3px; background: rgba(255,255,255,.14); }
@@ -122,6 +122,9 @@
   .tv .modal .top { aspect-ratio: auto; height: 64vh; max-height: none; background-position: center 20%; }
   .tv .modal .top::after { background: linear-gradient(to top, var(--bg), transparent 45%), linear-gradient(90deg, rgba(0,0,0,.85), rgba(0,0,0,0) 65%); }
   .tv .modal .top .hero-content { padding: 0 var(--pad) 3vh; max-width: 86%; }
+  /* sehr lange Titel: höchstens zwei (Details drei) Zeilen, sonst liefen sie oben aus dem Bild und unter den Sprachschalter */
+  .tv .hero h1, .tv .modal .top h1 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.2; padding-right: 6px; margin: 0 0 9px; }
+  .tv .modal .top h1 { -webkit-line-clamp: 3; }
   .tv .modal .body, .tv .modal .episodes, .tv .modal .more-like { padding-left: var(--pad); padding-right: var(--pad); }
   .tv .modal .close { display: none; }
   .modal:focus { outline: none; }
@@ -161,6 +164,7 @@
                  background: linear-gradient(transparent, rgba(0,0,0,.9)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .card .fallback { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; text-align: center;
                     padding: 12px; font-weight: 700; font-size: 15px; background: linear-gradient(160deg, #3a3a3a, #1a1a1a); }
+  .card .fallback.under { padding-bottom: 46px; }   /* Platz für Folge und Restzeit */
   .card .bar { position: absolute; left: 9px; right: 9px; bottom: 4px; height: 3px; background: rgba(255,255,255,.3); }
   .card .bar i { display: block; height: 100%; background: var(--accent); }
   .card.has-bar .label { padding-bottom: 12px; }
@@ -179,7 +183,7 @@
   .btn.round.rate.on { background: #fff; color: #000; border-color: #fff; }
   .modal .more-like { padding: 0 var(--pad) 24px; }
   .modal .more-like h3 { margin: 8px 0 12px; font-size: 20px; }
-  .modal .more-like .slider { padding-left: 0; }
+  .modal .more-like .slider { margin: 0 calc(-1 * var(--pad)); }   /* bis zum Bildrand, sonst wird der Rahmen der ersten Kachel abgeschnitten */
   .modal .more-like .dnote { margin-left: 14px; font-size: 14px; font-weight: 400; color: var(--muted); }
   /* Besetzung: runde Fotos mit Name und Rolle */
   .person { flex: none; width: 112px; margin-right: 14px; text-align: center; cursor: pointer; border-radius: 8px; padding: 8px 4px; box-sizing: border-box; }
@@ -255,6 +259,8 @@
                grid-template-columns: repeat(auto-fill, minmax(clamp(116px, 12.5vw, 196px), 1fr)); }
   .grid .card { width: auto; }
   .empty { color: var(--muted); margin: 30px var(--pad); font-size: 16px; }
+  .empty:focus, .mhead:focus, .no-fv .empty:focus, .no-fv .mhead:focus { outline: none; }
+  p.empty:focus { color: #fff; }
   /* Fehlerseite (Anbieter nicht erreichbar) */
   .failbox { padding-top: 110px; max-width: 760px; }
   .failbox h2 { color: #fff; font-size: 26px; margin: 0 0 10px; }
@@ -389,6 +395,7 @@
   .login-card label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
   .login-card input { padding: 15px 16px; font-size: 16px; background: #333; border: 0; border-radius: 4px; }
   .login-card input:focus { background: #454545; outline: none; }
+  .tv .login-card input:focus { box-shadow: 0 0 0 3px #fff; }   /* vom Sofa aus war nur an der Helligkeit nicht zu sehen, welches Feld gewählt ist */
   .login-card .hint { color: #8c8c8c; font-size: 13px; line-height: 1.5; margin: 6px 0 0; }
   /* Einrichten mit dem Handy: QR-Code neben der Anmeldung */
   #login { flex-wrap: wrap; }
@@ -468,6 +475,7 @@
   .no-fv .chan:focus .cname { color: #fff; }
   .no-fv .ep:focus { background: #333; }
   .no-fv #menu button:focus { text-decoration: underline; outline: none; }
+  .tv #menu button:focus { background: #fff; color: #000; text-decoration: none; }
   /* kein "gap" in Flexbox: Abstände über Ränder */
   .no-gap nav > * + * { margin-left: 28px; }
   .no-gap .links > * + * { margin-left: 20px; }
@@ -910,6 +918,8 @@ function button(cls, text, onClick) {
   b.onclick = onClick;
   return b;
 }
+// Seite nur mit Text: er ist am Fernseher auswählbar. Sonst käme man nicht aus der Leiste heraus, und aufgeklappt verdeckt sie ihn
+function readable(on, e) { if (TV && on) { e.tabIndex = 0; e.dataset.nav = ''; } else { e.removeAttribute('tabindex'); e.removeAttribute('data-nav'); } return e; }
 function navify(e) { e.tabIndex = 0; e.dataset.nav = ''; e.setAttribute('role', 'button'); return e; }
 const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
@@ -1141,8 +1151,9 @@ async function refreshLists(reason) {
           await writeList(action, d, sig);
           if (listSeen[action] !== undefined && listSig(d) !== listSeen[action]) {
             changed = true;
-            delete memo[(action === CAT[k][0] ? 'c' : 'i') + k];
-            if (action === CAT[k][1]) delete ITEMS[k];
+            // auch bei neuen Kategorien die Titel neu prüfen (Pornografisches wird an der Kategorie erkannt)
+            if (action === CAT[k][0]) { delete memo['r' + k]; delete memo['c' + k]; }
+            delete memo['i' + k]; delete ITEMS[k];
           }
           listSeen[action] = listSig(d);
         } catch (e) {}
@@ -1156,7 +1167,7 @@ async function refreshLists(reason) {
     if (changed && (current === 'home' || current === 'live' || current === 'movie' || current === 'series') && !overlays.length &&
         (!nowPlaying || APP && $('#player').hidden && !document.querySelector('.modal-wrap')) && window.scrollY < 50 && reason !== 'manual') {
       const a = document.activeElement;
-      if (!a || a === document.body || a.classList.contains('play')) render(current, currentArg);
+      if (!a || a === document.body || a.classList.contains('play')) repaint();
     }
   } finally { listRefreshing = false; }
 }
@@ -1241,15 +1252,17 @@ function norm(k, x) {
 }
 // Pornografisches kommt gar nicht erst in die App: weder Reihen noch Suche, Sender oder Vorschläge.
 // Erkannt am Namen der Kategorie, an der Kennung des Anbieters und bei Sendern am Namen („xXx – Triple X“ ist ein normaler Film).
-const ADULT_RE = /(\b(xxx|adults?|erotik|erotic|erotica|porn\w*|18\s?\+|sex|yet[iİ][sş]k[iİ]n|erwachsene?n?)(?![\wşı]))|\+\s?18\b/i, ADULT_NOT = /adult swim|erwachsen werden/i;
-const ADULT_CHAN = /\b(xxx|porn\w*|brazzers|hustler|playboy|penthouse|dorcel|redlight|private tv|vivid tv|sextv|erotik|erotic)\b/i;
-const isAdultCat = name => ADULT_RE.test(String(name || '')) && !ADULT_NOT.test(String(name || ''));
-const catsRaw = k => once('r' + k, () => listApi(CAT[k][0]).then(arr));
+const ADULT_RE = /(\b(xxx|x-rated|adult(s|es?|i|os)?|erot[iİ][ksc]\w*|porn\w*|hentai|brazzers|playboy|hustler|18\s?\+|sex(film\w*)?|yet[iİ][sş]k[iİ]n(ler\w*)?|erwachsene?n?(film\w*)?)(?![\wşı]))|\+\s?18\b/i;
+const ADULT_NOT = /adult swim|erwachsen werden|(young|jeunes?) adult\w*|(adult|yeti[sş]kin) (animation|animasyon)\w*|(animation|zeichentrick|trickfilme) für erwachsene/gi;   // harmlos: zählt nicht mit
+const ADULT_CHAN = /\b(xxx|porn\w*|brazzers|hustler|playboy|penthouse|dorcel|red ?light|private tv|vivid tv|sextv|erotik|erotic|hentai|adults? (tv|channel|only))\b|\+\s?18\b/i;
+const isAdultCat = name => ADULT_RE.test(String(name || '').replace(ADULT_NOT, ' '));
+const adultCats = {};   // je Art die ausgeblendeten Kategorien: auch für Gemerktes (Meine Liste, Weiterschauen)
+const isAdultItem = (kind, cat, name) => !!adultCats[kind] && adultCats[kind].has(String(cat)) || kind === 'live' && ADULT_CHAN.test(name || '');
+const catsRaw = k => once('r' + k, () => listApi(CAT[k][0]).then(arr).then(l => { adultCats[k] = new Set(l.filter(c => isAdultCat(c.category_name)).map(c => String(c.category_id))); return l; }));
 const getCats = k => catsRaw(k).then(l => once('c' + k, () => Promise.resolve(l.filter(c => !isAdultCat(c.category_name)))));
 const ITEMS = {};   // bereits geladene Listen (für sofortigen Zugriff ohne Warten)
 const getItems = k => once('i' + k, () => Promise.all([listApi(CAT[k][1]), catsRaw(k).catch(() => [])]).then(([a, cats]) => {
-  const ax = new Set(cats.filter(c => isAdultCat(c.category_name)).map(c => String(c.category_id)));
-  let list = arr(a).filter(x => !isPlaceholder(x.name) && !ax.has(String(x.category_id)) && +x.is_adult !== 1 && !(k === 'live' && ADULT_CHAN.test(x.name || ''))).map(x => norm(k, x));
+  let list = arr(a).filter(x => !isPlaceholder(x.name) && +x.is_adult !== 1 && !isAdultItem(k, x.category_id, x.name)).map(x => norm(k, x));
   if (k === 'live') list = dropHeaders(list, cats);
   return (ITEMS[k] = list);
 }));
@@ -1668,7 +1681,7 @@ async function genreRedraw(kind) {
   await wait(0);
   if ((current === kind || current === 'home') && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset < 50) {
     const a = document.activeElement;
-    if (!a || a === document.body || inNav(a) || a.classList.contains('play')) await render(current, currentArg);
+    if (!a || a === document.body || inNav(a) || a.classList.contains('play')) await repaint();
   }
 }
 const genreSame = key => { if (key !== genreKey()) throw new Error('Konto gewechselt'); };
@@ -1991,8 +2004,17 @@ async function groupedRaw(k, cats, all) {
 const newestMemo = new WeakMap();
 const addedOf = it => it._new || it.added;
 const newest = items => { let r = newestMemo.get(items); if (!r) { r = [...items].sort((a, b) => addedOf(b) - addedOf(a)); newestMemo.set(items, r); } return r; };
+// Seite im Hintergrund neu zeichnen (neue Listen, Genres, Top 10): das Titelbild bleibt, sonst startete OK auf „Abspielen“ plötzlich einen anderen Film
+// (gilt nur für genau dieses Zeichnen: wechselt der Nutzer inzwischen Seite oder Sprache, zählt das alte Titelbild nicht)
+let heroNow = null, heroKeep = null, heroFor = 0;
+function repaint() {
+  heroKeep = heroNow; heroFor = viewToken + 1;
+  return render(current, currentArg);
+}
 // Titelbild: einer der neuesten Titel mit Bild; mit kind nur Ungesehenes, nichts Abgelehntes und nichts schlecht Bewertetes
 function pickHero(items, kind) {
+  const old = heroKeep && heroFor === viewToken && (ITEMS[heroKeep.kind] || []).filter(x => x.id === heroKeep.id)[0];
+  if (old) return old;
   const pool = [], fresh = kind ? notSeen(kind) : null;
   for (const it of newest(items)) {
     const r = parseFloat(it.rating) || 0;
@@ -2004,12 +2026,14 @@ function pickHero(items, kind) {
 
 /* ---------- Meine Liste und Weiterschauen ---------- */
 const favs = () => store.get('favs', []);
+let favDirty = false;   // in den Details geändert: Reihe bzw. Seite beim Schließen nachziehen
 const isFav = it => favs().some(f => f.kind === it.kind && String(f.id) === String(it.id));
 function toggleFav(it) {
   const had = isFav(it);
   const keep = ({ kind, id, name, img, ext, backdrop, plot, year, rating, genre, cat }) => ({ kind, id, name, img, ext, backdrop, plot, year, rating, genre, cat });
   store.set('favs', had ? favs().filter(f => !(f.kind === it.kind && String(f.id) === String(it.id))) : [keep(it), ...favs()]);
   if (!had) bumpCat(it.kind, it.cat, 2, it.genre);
+  favDirty = true;
   toast(had ? 'Aus „Meine Liste“ entfernt' : 'Zu „Meine Liste“ hinzugefügt');
   return !had;
 }
@@ -2277,7 +2301,8 @@ let argId = 0, viewToken = 0, current = 'home', currentArg = null;
 
 function go(name, arg, mode = 'push') {
   if (mode !== 'none') {
-    const id = ++argId;
+    const id = ++argId, s = history.state;
+    if (mode === 'push' && s && s.id && !s.overlay) viewSpot.set(s.id, spotOf(document.activeElement));
     viewArgs.set(id, arg);
     const st = { name, id };
     if (mode === 'push') history.pushState(st, ''); else history.replaceState(st, '');
@@ -2289,8 +2314,12 @@ window.addEventListener('popstate', e => {
   overlayBackAt = 0;
   if (overlays.length) { overlays.pop()(); return; }
   const s = e.state;
-  if (s && s.name && cfg) render(s.name, viewArgs.get(s.id) || null);
+  if (s && s.name && cfg) render(s.name, viewArgs.get(s.id) || null, viewSpot.get(s.id));
 });
+// je Seite im Verlauf die Kachel, von der aus es weiterging: Zurück landet wieder dort. Den Rollstand stellt render selbst her
+// (der Browser setzte ihn sonst nachträglich und schob die Auswahl aus dem Bild).
+const viewSpot = new Map();
+try { history.scrollRestoration = 'manual'; } catch (e) {}
 
 function pushOverlay(close) {
   overlays.push(close);
@@ -2306,8 +2335,8 @@ function closeOverlay() {
 }
 
 let renderFailed = false;
-async function render(name, arg) {
-  const token = ++viewToken;
+async function render(name, arg, spot) {
+  const token = ++viewToken, moved = current !== name;
   renderFailed = false;
   if (TV) spotOff();
   const retype = name === 'search' && current === 'search';   // Suche beim Tippen: alte Treffer bis zum Austausch stehen lassen (kein Flackern)
@@ -2316,7 +2345,8 @@ async function render(name, arg) {
   searchPanel(name === 'search', retype ? null : arg);
   document.querySelectorAll('.links button').forEach(b => b.classList.toggle('on', b.dataset.view === name));
   // Fernseher: Auswahl im Menü folgt dem Reiter (z. B. nach Zurück von „Filme“ steht sie auf „Startseite“)
-  if (TV) { const a = document.activeElement, on = $('.links button.on'); if (on && a && a !== on && a.parentNode === on.parentNode) on.focus({ preventScroll: true }); }
+  // (nur beim Seitenwechsel: zeichnet sich die Seite im Hintergrund neu, bleibt die Auswahl, wo der Nutzer gerade ist)
+  if (TV && moved) { const a = document.activeElement, on = $('.links button.on'); if (on && a && a !== on && a.parentNode === on.parentNode) on.focus({ preventScroll: true }); }
   showApp();
   const main = $('#main');
   if (!retype) { main.className = 'plain'; setKids(main, el('div', 'spinner')); }
@@ -2325,7 +2355,7 @@ async function render(name, arg) {
     const v = await VIEWS[name](arg);
     if (token !== viewToken) return;
     failN = 0;
-    main.className = v.hero ? '' : 'plain';
+    main.className = v.hero ? '' : 'plain'; heroNow = v.hero ? v.hero._it : null;
     setKids(main);
     if (v.hero) main.append(v.hero);
     const rows = el('div'); rows.id = 'rows';
@@ -2348,13 +2378,15 @@ async function render(name, arg) {
     if (none && !accountProblem(info) && provEmpty(name)) { emptyPage(main, name, arg, token); return; }
     if (!none) emptyN = 0;
     if (none && !v.own)
-      rows.append(el('p', 'empty', accountProblem(info) ? accountProblem(info) + ' Ohne aktives Abo liefert der Anbieter keine Sender, Filme und Serien.' : v.empty || 'Hier gibt es noch nichts.'));
+      rows.append(readable(name !== 'search', el('p', 'empty', accountProblem(info) ? accountProblem(info) + ' Ohne aktives Abo liefert der Anbieter keine Sender, Filme und Serien.' : v.empty || 'Hier gibt es noch nichts.')));
     // Fernbedienung: sofort eine sichtbare Auswahl (Abspielen oder erste Kachel), statt erst nach dem ersten Tastendruck
     // (auch wenn die Auswahl verloren ging: Einstellungen geschlossen, Seite neu aufgebaut)
-    const a = document.activeElement;
-    if (!a || a === document.body || a === $('#brand') || !a.isConnected || a.closest('[hidden]')) {
-      const first = panelOn() ? panelKey() : main.querySelector('.hero .btn.play, #rows .card');
+    const a = document.activeElement, back = spot && layer() === document.body && (!panelOn() || spot.chip) && (!inNav(a) || a === $('.links button.on')) ? findSpot(spot) : null;
+    if (back) restoreFocus(back);
+    else if (!a || a === document.body || a === $('#brand') || !a.isConnected || !a.getClientRects().length) {   // auch Taste der Suche, die gerade verschwunden ist
+      const first = panelOn() ? panelKey() : main.querySelector('.hero .btn.play, #rows .card') || main.querySelector('#rows [data-nav]');
       if (first && (name === 'home' || TV)) first.focus();
+      else if (!first && !v.own && railOn()) railTarget().focus({ preventScroll: true });   // leere Seite: Auswahl in die Leiste, sonst wirken die Pfeile nicht
     }
   } catch (e) {
     if (token !== viewToken) return;
@@ -2731,6 +2763,9 @@ function matchBox(live, all) {
     if (later.length) h.append(el('span', 'mmeta mnext', 'Danach: ' + later.join(' · ')));
     row.classList.add('match');
     setKids(box, row);
+    // kommt der Kasten erst nach, schiebt er alles nach unten: die Auswahl wieder unter den Info-Bereich holen
+    const a = document.activeElement;
+    if (TV && box.isConnected && layer() === document.body && a.closest('#rows .slider') && !box.contains(a)) alignRow(a, 'auto');
     matchTick(box, m, badge, when, () => matchBox(live, all));
   }).catch(() => {});
   return box;
@@ -2738,7 +2773,7 @@ function matchBox(live, all) {
 // Eigene Seite des Vereins (Symbol in der Leiste): nächstes Spiel, Sender dazu, weitere Spiele
 function matchPage(live, all) {
   const box = el('div', 'mpage'), head = el('div', 'mhead');
-  const say = (t, sub) => { setKids(head, el('p', 'mkick', team || 'Spiele'), el('h1', null, t)); if (sub) head.append(el('p', 'mwhy', sub)); setKids(box, head); };
+  const say = (t, sub) => { setKids(head, el('p', 'mkick', team || 'Spiele'), el('h1', null, t)); if (sub) head.append(el('p', 'mwhy', sub)); setKids(box, readable(true, head)); };
   if (!team) { say('Kein Verein gewählt', 'Den Verein trägst du in den Einstellungen ein.'); return box; }
   say('Spielplan wird geladen …');
   matchData(live, all).then(d => {
@@ -2747,7 +2782,7 @@ function matchPage(live, all) {
     kick.append(badge, el('span', null, 'Nächstes Spiel'));
     setKids(head, kick, el('h1', null, `${m.home} – ${m.away}`), el('p', null, meta), when);
     if (why) head.append(el('p', 'mwhy', why));
-    setKids(box, head);
+    setKids(box, readable(!items.length, head));
     if (items.length) box.append(buildRow({ title: 'Sender zum Spiel', items }));
     const later = list.slice(1, 4);
     if (later.length) {
@@ -2758,7 +2793,7 @@ function matchPage(live, all) {
     matchTick(box, m, badge, when, () => matchPage(live, all));
     // Auswahl nicht verlieren, falls beim Laden noch nichts ausgewählt war
     const a = document.activeElement, c = box.querySelector('.card');
-    if (TV && box.isConnected && layer() === document.body && (!a || a === document.body)) (c || $('#teamBtn')).focus({ preventScroll: true });
+    if (TV && box.isConnected && layer() === document.body && (!a || a === document.body || a === head)) (c || head).focus({ preventScroll: true });
   }).catch(() => say('Spielplan gerade nicht erreichbar', 'Bitte später noch einmal versuchen.'));
   return box;
 }
@@ -2853,6 +2888,7 @@ const VIEWS = {
   movie: () => kindPage('movie'),
   series: () => kindPage('series'),
   async mylist() {
+    await settle(['live', 'movie', 'series'].map(catsRaw));   // nur für die Prüfung oben (sonst schon geladen)
     const r = resumeRow();
     return { title: 'Meine Liste', rows: r ? [r] : [], sections: [{ items: (favRow() || { items: [] }).items }],
              empty: 'Noch nichts gespeichert. In den Details eines Films oder einer Serie auf „+“ tippen.' };
@@ -2904,7 +2940,7 @@ function resumeRow() {
   // Folgen, die älter sind als die zuletzt zu Ende geschaute Folge der Serie, sind überholt (Details und „Abspielen“ übergehen sie auch)
   const sl = store.get('seriesLast', {}) || {};
   const stale = e => e.kind === 'ep' && !e.upNext && sl[e.seriesId] && sl[e.seriesId].ts > e.ts;
-  const all = Object.values(resumes()).filter(e => (e.kind !== 'movie' || e.t >= MOVIE_MIN) && !stale(e)).sort((a, b) => b.ts - a.ts);
+  const all = Object.values(resumes()).filter(e => (e.kind !== 'movie' || e.t >= MOVIE_MIN) && !stale(e) && !isAdultItem(vodKind(e), e.cat)).sort((a, b) => b.ts - a.ts);
   const series = {}, list = [];
   all.forEach(e => {                                   // je Serie nur die zuletzt geschaute Folge
     if (e.kind === 'ep') { if (series[e.seriesId]) return; series[e.seriesId] = 1; }
@@ -2937,8 +2973,21 @@ function focusResume(idx, onAction) {
   if (t) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 }
 function favRow() {
-  const f = favs().map(x => Object.assign({}, x, { name: pretty(x.name).title }));
+  const f = favs().filter(x => !isAdultItem(x.kind, x.cat, x.name)).map(x => Object.assign({}, x, { name: pretty(x.name).title }));
   return f.length ? { title: 'Meine Liste', items: f } : null;
+}
+// Details geschlossen: „Meine Liste“ zeigt sofort, was dort geändert wurde; die Auswahl geht auf die Kachel daneben
+function refreshFavs(prev) {
+  favDirty = false;
+  if (current === 'mylist') { render(current, currentArg, spotOf(prev)); return; }
+  const f = favRow(), items = f ? f.items.filter(it => it.kind !== 'live') : [];
+  const row = current === 'home' && $('#rows') && [].filter.call($('#rows').querySelectorAll('.row'), r => rowName(r) === 'Meine Liste')[0];
+  if (row) {
+    const near = row.nextElementSibling || row.previousElementSibling;
+    if (items.length) row.replaceWith(buildRow({ title: f.title, items })); else row.remove();
+    if (!items.length && row.contains(prev) && near) prev = near.querySelector('.card');
+  }
+  restoreFocus(prev);
 }
 function refreshResumeRow() {
   if (current !== 'home' && current !== 'mylist') return;
@@ -3043,7 +3092,7 @@ function card(it, o = {}, ctx) {
     const dot = el('span', 'dot'); c.append(dot); paintDot(dot, it.id);
     return c;
   }
-  const fb = el('div', 'fallback', it.name);
+  const fb = el('div', 'fallback' + (o.label ? ' under' : ''), it.name.length > 60 ? it.name.slice(0, 58).trim() + ' …' : it.name);
   // Bild des Anbieters, sonst Hintergrundbild, sonst (mit TMDB-Schlüssel) das Poster von TMDB, sonst der Titel
   const srcs = [it.img, it.backdrop].filter((x, i, a) => x && a.indexOf(x) === i);
   const tryTmdb = () => tmdbPoster(it).then(u => { if (u && fb.isConnected) { const im = lazyImg(u, () => im.replaceWith(fb)); fb.replaceWith(im); } });
@@ -3118,6 +3167,7 @@ function lazyRows(container, defs) {
     if (i < defs.length && sentinel.getBoundingClientRect().top < innerHeight + (LITE ? 300 : 700)) { add(1); check(); } };
   const check = () => { if (scheduled) return; scheduled = true; requestAnimationFrame(() => { scheduled = false; near(); }); };
   add(LITE ? 3 : 6);
+  container._more = () => i < defs.length && sentinel.isConnected && (add(1), true);
   if (sentinel.isConnected) { io.observe(sentinel); lazyChecks.add(near); }
 }
 
@@ -3137,6 +3187,7 @@ function lazyGrid(container, items, cardOpts) {
     if (i < items.length && sentinel.getBoundingClientRect().top < innerHeight + (LITE ? 400 : 900)) { add(); check(); } };
   const check = () => { if (scheduled) return; scheduled = true; requestAnimationFrame(() => { scheduled = false; near(); }); };
   add();
+  g._more = () => i < items.length && sentinel.isConnected && (add(), true);
   if (sentinel.isConnected) { io.observe(sentinel); lazyChecks.add(near); }
 }
 
@@ -3183,7 +3234,7 @@ async function refreshTop10() {
     // Startseite wurde ohne die Liste gebaut: jetzt neu zeichnen, wenn der Nutzer gerade nichts Offenes hat
     if (current === 'home' && !overlays.length && $('#player').hidden && !$('#main').hidden && !document.querySelector('.modal-wrap') && window.scrollY < 50) {
       const a = document.activeElement, idle = !a || a === document.body || a.classList.contains('play');
-      if (idle) render('home', null);
+      if (idle) repaint();
     }
   } catch (e) { store.set('top10Fail', Date.now()); } finally { top10Busy = false; }
 }
@@ -3222,7 +3273,7 @@ const NEW_SECS = 14 * 86400;
 function spotBadges(it, rank) {
   const b = [];
   const base = it.kind === 'resume' ? it.e : it;
-  if (rank) b.push(['hot', `Platz ${rank} der Woche`]);
+  if (rank) b.push(['hot', `Platz ${rank} der letzten Woche`]);
   if (it.kind === 'resume') b.push(['hot', it.e.upNext ? (it.e.fresh ? 'Neue Folge' : 'Als Nächstes') : 'Weiterschauen' + (it.e.d > 60 && it.e.t ? ' · ' + leftMin(it.e) : '')]);
   else if (it.added && Date.now() / 1000 - it.added < NEW_SECS) b.push(['', 'Neu']);
   if (it.kind === 'live') {
@@ -3340,7 +3391,7 @@ function hero(it, withSurprise) {
               button('btn more', 'Weitere Infos', () => showDetails(it)));
   if (withSurprise) acts.append(button('btn more', '🎲  Überrasch mich', surprise));
   c.append(el('h1', null, it.name), meta, plot, acts);
-  h.append(bg, c);
+  h.append(bg, c); h._it = it;
   if (it.kind === 'movie') {
     getVodInfo(it.id).then(d => {
       const i = d.info || {};
@@ -3570,6 +3621,14 @@ function detailRow(title, note) {
   box.append(h, s);
   return { box, s };
 }
+// Details laden nach (Beschreibung, Folgen, Besetzung): wer schon weiter unten ist, behält seine Kachel an derselben Stelle im Bild
+function holdView(change) {
+  const a = document.activeElement, root = a && a.closest && a.closest('.modal-wrap'), y = root ? a.getBoundingClientRect().top : 0;
+  change();
+  if (!root || !a.isConnected) return;
+  const d = a.getBoundingClientRect().top - y;
+  if (Math.abs(d) > 1) root.scrollTop += d;
+}
 // Filmreihe und Besetzung in die geöffneten Details einsetzen (vor „Mehr wie dieser“)
 async function addExtras(it, inf, before) {
   const ex = await titleExtras(it, inf);
@@ -3586,7 +3645,7 @@ async function addExtras(it, inf, before) {
       c.onclick = () => showPerson(p);
       r.s.append(c);
     });
-    spot.append(r.box);
+    holdView(() => spot.append(r.box));
   }
   if (it.kind !== 'movie') return;
   const f = await filmSeries(it, ex), have = f ? f.parts.filter(x => x.it) : [];
@@ -3599,7 +3658,7 @@ async function addExtras(it, inf, before) {
     if (self) c.classList.add('self');
     r.s.append(c);
   });
-  spot.insertBefore(r.box, spot.firstChild);
+  holdView(() => spot.insertBefore(r.box, spot.firstChild));
 }
 // „Mehr mit …“: Filme und Serien dieser Person, die der Anbieter hat (bekannteste zuerst)
 async function showPerson(p) {
@@ -3696,7 +3755,7 @@ async function showDetails(it) {
   wrap.onclick = e => { if (e.target === wrap) closeOverlay(); };
   document.body.append(wrap);
   document.body.style.overflow = 'hidden';
-  pushOverlay(() => { wrap.remove(); document.body.style.overflow = ''; restoreFocus(prev); });
+  pushOverlay(() => { wrap.remove(); document.body.style.overflow = ''; if (favDirty && layer() === document.body) refreshFavs(prev); else restoreFocus(prev); });
   play.focus({ preventScroll: true });
 
   const sideInfo = pairs => setKids(side, ...pairs.filter(p => p[1]).map(([k, v]) => {
@@ -3717,26 +3776,30 @@ async function showDetails(it) {
       const d = await getVodInfo(it.id), i = d.info || {};
       if (d.movie_data && d.movie_data.container_extension) it.ext = d.movie_data.container_extension;
       if (i.genre) it.genre = i.genre;
-      putPlot(plot, i.plot || i.description || it.plot || '', () => deText(it, i));
-      fillMeta(meta, { ...it, year: year(i.releasedate) || it.year, rating: i.rating || it.rating, genre: i.genre, duration: i.duration });
-      sideInfo([['Besetzung', i.cast || i.actors], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
+      holdView(() => {
+        putPlot(plot, i.plot || i.description || it.plot || '', () => deText(it, i));
+        fillMeta(meta, { ...it, year: year(i.releasedate) || it.year, rating: i.rating || it.rating, genre: i.genre, duration: i.duration });
+        sideInfo([['Besetzung', i.cast || i.actors], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
+      });
       addTrailer(acts, it, year(i.releasedate) || it.year);
       addExtras(it, i, like).catch(() => {});
     } else {
       eps.append(el('div', 'spinner small'));
       const d = await getSeriesInfo(it.id), i = d.info || {};
-      putPlot(plot, i.plot || it.plot || '', () => deText(it, i));
       const seasons = seasonKeys(d);
       // Staffelzahl ohne Specials (Staffel 0): „2 Staffeln“ bei zwei echten, nur Specials ohne Angabe
-      fillMeta(meta, { ...it, lastYear: newestAired(d), rating: i.rating || it.rating, genre: i.genre, seasons: seasons.filter(s => !isSpecial(s)).length });
-      sideInfo([['Besetzung', i.cast], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
+      holdView(() => {
+        putPlot(plot, i.plot || it.plot || '', () => deText(it, i));
+        fillMeta(meta, { ...it, lastYear: newestAired(d), rating: i.rating || it.rating, genre: i.genre, seasons: seasons.filter(s => !isSpecial(s)).length });
+        sideInfo([['Besetzung', i.cast], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
+      });
       addTrailer(acts, it, year(i.releaseDate) || it.year);
       // Folgenliste und Abspielen-Knopf zeigen den Stand; nach dem Schauen (Player zu) neu zeichnen
       // keep: nach dem Markieren dieselbe Staffel zeigen und die Auswahl an derselben Stelle lassen
       const paint = keep => {
         if (!eps.isConnected) { detailsRefresh.delete(paint); return; }
         const hadFocus = eps.contains(document.activeElement);
-        renderEpisodes(eps, it, d, seasons, keep, paint);
+        holdView(() => renderEpisodes(eps, it, d, seasons, keep, paint));
         const kf = keep && keep.focus && eps.querySelector(keep.focus);
         if (kf) kf.focus({ preventScroll: true });
         else if (hadFocus) { const f = eps.querySelector('.ep.cur') || eps.querySelector('.ep'); if (f) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'center' }); } }
@@ -4425,7 +4488,7 @@ function warmSearch() {
 }
 
 // Suchverlauf: gemerkt, sobald aus den Ergebnissen etwas geöffnet wird
-const recentSearches = () => store.get('searches', []) || [];
+const recentSearches = () => (store.get('searches', []) || []).filter(q => !/\b(xxx|porn|erot[iİ][ksc]|sexfilm|hentai)/i.test(q));
 function saveSearch(q) {
   q = String(q || '').trim(); if (q.length < 2) return;
   store.set('searches', [q].concat(recentSearches().filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 8));
@@ -5448,11 +5511,13 @@ function friendlyErr(e) {
 const isNetErr = e => /HTTP 5\d\d|Failed to fetch|NetworkError|Load failed|nicht erreichbar|timeout/i.test(String((e && e.message) || e || ''));
 
 // Abo abgelaufen oder gesperrt: deutlich sagen, statt dass einfach nichts läuft
+const STATUS_DE = { active: 'aktiv', expired: 'abgelaufen', banned: 'gesperrt', disabled: 'deaktiviert', trial: 'Testzugang' };
+const statusDe = s => STATUS_DE[String(s || '').toLowerCase()] || s || '–';
 function accountProblem(i) {
   if (!i) return '';
   const exp = +i.exp_date ? +i.exp_date * 1000 : 0;
   if (exp && exp < Date.now()) return `Dein Abo beim Anbieter ist am ${fmtDate(i.exp_date)} abgelaufen.`;
-  if (i.status && i.status !== 'Active') return `Dein Abo beim Anbieter ist nicht aktiv (${i.status}).`;
+  if (i.status && i.status !== 'Active') return `Dein Abo beim Anbieter ist nicht aktiv (${statusDe(i.status)}).`;
   return '';
 }
 const expDays = i => +(i && i.exp_date) ? Math.ceil((+i.exp_date * 1000 - Date.now()) / 864e5) : 0;
@@ -5562,12 +5627,12 @@ $('#avatar').onclick = e => {
   m.hidden = !m.hidden;
   if (m.hidden) return;
   $('#menuInfo').textContent = info
-    ? `Profil: ${cfg.user}\nStatus: ${info.status}\nGültig bis: ${fmtDate(info.exp_date)}\nVerbindungen: ${info.active_cons}/${info.max_connections}`
+    ? `Profil: ${cfg.user}\nStatus: ${statusDe(info.status)}\nGültig bis: ${fmtDate(info.exp_date)}\nVerbindungen: ${info.active_cons}/${info.max_connections}`
     : `Profil: ${(cfg && cfg.user) || ''}`;
   m.querySelector('button').focus();
 };
 $('#mPrefs').onclick = () => {
-  $('#menu').hidden = true;
+  $('#menu').hidden = true; $('#avatar').focus();   // sonst steht nach „Abbrechen“ die Auswahl nirgends
   if (!confirm('Gemerkte Sender und Vorlieben löschen? Die Empfehlungen beginnen dann von vorn.')) return;
   prefs = { chan: {}, cat: {}, seen: {}, last: {}, genre: {}, seenW: {}, noW: prefs.noW || {} };   // 👎 bleibt wie die Bewertungen
   savePrefs();
@@ -5748,7 +5813,7 @@ $('#syncTestBtn').onclick = () => { try { window.NativePlayer.syncTest(); } catc
 document.addEventListener('click', e => { if (!e.target.closest('#menu, #avatar')) $('#menu').hidden = true; });
 $('#mSettings').onclick = showLogin;
 $('#mRefresh').onclick = () => {
-  $('#menu').hidden = true; toast('Listen werden neu geladen.');
+  $('#menu').hidden = true; $('#avatar').focus(); toast('Listen werden neu geladen.');
   reloadLists(current, currentArg).then(() => store.set('listsTs', Date.now()));
 };
 $('#mLogout').onclick = () => {
@@ -5758,7 +5823,8 @@ $('#mLogout').onclick = () => {
   showLogin();
 };
 
-document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => go(b.dataset.view));
+// derselbe Reiter noch einmal: Seite neu, aber kein zweiter Eintrag im Verlauf (Zurück bliebe sonst scheinbar wirkungslos)
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => go(b.dataset.view, undefined, current === b.dataset.view ? 'replace' : 'push'));
 
 /* ---------- Suche ---------- */
 // Fernseher: eigene Suchseite mit Buchstabentafel. Die Tastatur von Android würde die halbe Seite verdecken;
@@ -6013,22 +6079,36 @@ function alignRow(t, sb) {
 // Kachel wurde ersetzt (Reihe neu gebaut, z. B. „Weiterschauen“ nach dem Schauen): dieselbe Reihe (Titel) suchen,
 // darin denselben Titel, sonst dieselbe Stelle
 let lastCard = null;
-function lostCard(c) {
-  if (!c || c.isConnected || !c._it) return null;
-  const row = c.closest('.row'), h = row && row.querySelector('h2'), title = h && h.firstChild ? h.firstChild.textContent : null;
-  if (title === null) return null;
-  const nr = [].filter.call(document.querySelectorAll('#rows .row'), r => { const t = r.querySelector('h2'); return t && t.firstChild && t.firstChild.textContent === title; })[0];
-  if (!nr) return null;
-  const cards = nr.querySelectorAll('.slider .card'), key = x => x ? (x.kind === 'resume' ? 'r' + x.e.key : x.kind + x.id) : '', k = key(c._it);
-  for (let i = 0; i < cards.length; i++) if (cards[i]._it && key(cards[i]._it) === k) return cards[i];
-  return cards[Math.min(Array.prototype.indexOf.call(c.parentNode.children, c), cards.length - 1)] || null;
+const itemKey = x => x ? (x.kind === 'resume' ? 'r' + x.e.key : x.kind + x.id) : '';
+const rowName = r => { const h = r && r.querySelector('h2'); return h && h.firstChild ? h.firstChild.textContent : null; };
+// Lage einer Kachel (Reihe bzw. Raster, Titel, Stelle), auch wenn sie nicht mehr auf der Seite ist
+function spotOf(c) {
+  if (c && c.matches && c.matches('#rows .recent .chip')) return { chip: c.textContent };   // Knopf über den Suchtreffern
+  if (!c || !c.closest || !c.classList.contains('card') || c.isConnected && !c.closest('#rows')) return null;
+  const grid = !!c.closest('.grid'), row = rowName(c.closest('.row'));
+  return grid || row !== null ? { row: grid ? null : row, key: itemKey(c._it), at: Array.prototype.indexOf.call(c.parentNode.children, c) } : null;
 }
+function findSpot(s) {
+  const rows = $('#rows');
+  if (!s || !rows) return null;
+  if (s.chip) return [].filter.call(rows.querySelectorAll('.recent .chip'), b => b.textContent === s.chip)[0] || null;
+  const find = () => s.row === null ? rows.querySelector('.grid') : [].filter.call(rows.querySelectorAll('.row'), r => rowName(r) === s.row)[0];
+  let box = find();
+  while (!box && rows._more && rows._more()) box = find();   // Reihe weiter unten: bis dorthin aufbauen
+  if (!box) return null;
+  const cards = s.row === null ? box.children : box.querySelectorAll('.slider .card');
+  if (s.row === null) while (cards.length <= s.at && box._more && box._more());
+  if (s.key) for (let i = 0; i < cards.length; i++) if (cards[i]._it && itemKey(cards[i]._it) === s.key) return cards[i];
+  return cards[Math.min(s.at, cards.length - 1)] || null;
+}
+const lostCard = c => c && !c.isConnected ? findSpot(spotOf(c)) : null;
 // Fokus nach dem Schließen eines Fensters zurück (auch wenn die Kachel inzwischen ersetzt wurde)
 function restoreFocus(prev) {
   const t = prev && prev.isConnected ? prev : lostCard(prev);
   if (!t || !t.focus) return;
   t.focus({ preventScroll: true });
   if (TV && layer() === document.body && t.closest('#rows .slider')) alignRow(t, 'auto');
+  else { const r = t.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) t.scrollIntoView({ block: 'center', inline: 'nearest' }); }
 }
 // Ende der Reihe: kurzes Anstoßen statt gar keiner Rückmeldung
 function bump(c, dir) {
@@ -6050,7 +6130,7 @@ function railTarget() {
 function railBack() {
   const m = lastMain && (lastMain.isConnected ? lastMain : lostCard(lastMain));
   if (m && usable(m) && $('#main').contains(m)) return m;
-  return [...$('#main').querySelectorAll('.hero .btn.play, #rows .card, .failbox .btn')].filter(usable)[0] || null;
+  return [...$('#main').querySelectorAll('.hero .btn.play, #rows .card, .failbox .btn, #rows .empty[data-nav], .mhead[data-nav]')].filter(usable)[0] || null;
 }
 function move(dir, rapid) {
   const root = layer();
@@ -6081,6 +6161,7 @@ function move(dir, rapid) {
     // Auswahl verloren (Element ersetzt/entfernt) oder liegt noch hinter einem Fenster ohne Knöpfe
     const start = list.filter(e => e.matches('.btn.play, [data-nav]'))[0] || list[0];
     if (!start && panelOn() && root === document.body) { panelKey().focus({ preventScroll: true }); return; }
+    if (!start && railOn() && root === document.body) { railTarget().focus({ preventScroll: true }); return; }
     if (!start) { if (root !== document.body && !root.contains(cur)) { root.tabIndex = -1; root.focus({ preventScroll: true }); } return; }
     if (!TV || root !== document.body) { start.focus(); start.scrollIntoView({ block: 'center', inline: 'nearest' }); return; }
     best = lostCard(lastCard) || start;   // Fernseher: zurück in die Reihe, sonst wie ein normaler Schritt
@@ -6215,6 +6296,8 @@ document.addEventListener('keydown', e => {
   }
   if (k === 'ContextMenu' || k === 'Menu') { e.preventDefault(); window.__menuKey(); return; }
   const dir = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }[k];
+  // Seite hoch/runter (Kanaltasten mancher Fernbedienungen), Pos1, Ende: der Browser schöbe sonst die Seite unter der Auswahl weg
+  if (TV && !typing && (/^(PageUp|PageDown|Home|End)$/.test(k) || k === ' ' && t.tagName !== 'BUTTON')) { e.preventDefault(); return; }
   if (dir) {
     // Fernseher: solange im Feld nichts getippt wurde (Tastatur zu), führen links/rechts zum Nachbarn statt den
     // unsichtbaren Textcursor zu verschieben (bei offener Bildschirmtastatur kommen die Pfeile gar nicht hier an)
@@ -6252,8 +6335,8 @@ window.__appBack = function () {
   if (!$('#menu').hidden) { $('#menu').hidden = true; $('#avatar').focus(); return true; }
   // Suchseite: aus den Treffern zuerst zurück zur Buchstabentafel, von dort zur vorigen Seite
   if (panelOn() && !overlays.length && !$('#main').hidden && $('#main').contains(document.activeElement)) { panelBack(); return true; }
-  // wie bei Netflix: aus einer Reihe zuerst nach oben ins Menü
-  if (TV && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset > 40 &&
+  // wie bei Netflix: aus einer Reihe zuerst nach oben ins Menü (nicht aus „Alle …“: das hat keinen Reiter, Zurück führt zur Reihe)
+  if (TV && current !== 'grid' && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset > 40 &&
       !$('#nav').contains(document.activeElement)) {
     if (!$('#main').classList.contains('spotpage')) spotOff();
     window.scrollTo(0, 0);
