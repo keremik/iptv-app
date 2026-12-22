@@ -350,6 +350,9 @@ class MainActivity : AppCompatActivity() {
     super.onCreate(saved)
     // Zwischenspeicher fuer Bilder (Poster/Logos), damit sie nicht jedes Mal neu geladen werden
     try { HttpResponseCache.install(File(cacheDir, "http"), 30L * 1024 * 1024) } catch (e: Exception) {}
+    // Der Zwischenspeicher gilt sonst für jede Verbindung der App, auch für den Player: Ein Live-Sender (eine einzige,
+    // endlose Antwort) landete vollständig auf dem Gerätespeicher, mehrere GB je Stunde. Nur Bilder schalten ihn ein.
+    try { URL("http://localhost/").openConnection().defaultUseCaches = false } catch (e: Exception) {}
     // Speicher schonen: sind die Zwischenspeicher zusammen über 150 MB gewachsen, beim Start aufräumen
     Thread { try { if (dirSize(cacheDir) > 150L * 1024 * 1024) main.post { clearCaches() } } catch (e: Exception) {} }.start()
     assetLoader = WebViewAssetLoader.Builder()
@@ -642,6 +645,7 @@ class MainActivity : AppCompatActivity() {
       while (true) {
         conn = u.openConnection() as HttpURLConnection
         conn.instanceFollowRedirects = false
+        conn.useCaches = !target.contains("player_api.php")   // Listen speichert die Oberfläche selbst; hier verdrängten sie die Bilder
         conn.connectTimeout = 15000
         conn.readTimeout = 30000
         conn.setRequestProperty("User-Agent", UA)
