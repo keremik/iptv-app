@@ -2080,7 +2080,8 @@ async function render(name, arg, spot) {
   searchPanel(name === 'search', retype ? null : arg);
   document.querySelectorAll('.links button').forEach(b => b.classList.toggle('on', b.dataset.view === name));
   // Fernseher: Auswahl im Menü folgt dem Reiter (z. B. nach Zurück von „Filme“ steht sie auf „Startseite“)
-  if (TV) { const a = document.activeElement, on = $('.links button.on'); if (on && a && a !== on && a.parentNode === on.parentNode) on.focus({ preventScroll: true }); }
+  // (nur beim Seitenwechsel: zeichnet sich die Seite im Hintergrund neu, bleibt die Auswahl, wo der Nutzer gerade ist)
+  if (TV && moved) { const a = document.activeElement, on = $('.links button.on'); if (on && a && a !== on && a.parentNode === on.parentNode) on.focus({ preventScroll: true }); }
   showApp();
   const main = $('#main');
   if (!retype) { main.className = 'plain'; setKids(main, el('div', 'spinner')); }
