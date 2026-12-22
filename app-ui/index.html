@@ -5830,7 +5830,7 @@ const itemKey = x => x ? (x.kind === 'resume' ? 'r' + x.e.key : x.kind + x.id) :
 const rowName = r => { const h = r && r.querySelector('h2'); return h && h.firstChild ? h.firstChild.textContent : null; };
 // Lage einer Kachel (Reihe bzw. Raster, Titel, Stelle), auch wenn sie nicht mehr auf der Seite ist
 function spotOf(c) {
-  if (!c || !c.closest || !c.classList.contains('card') || !c.closest('#rows')) return null;
+  if (!c || !c.closest || !c.classList.contains('card') || c.isConnected && !c.closest('#rows')) return null;
   const grid = !!c.closest('.grid'), row = rowName(c.closest('.row'));
   return grid || row !== null ? { row: grid ? null : row, key: itemKey(c._it), at: Array.prototype.indexOf.call(c.parentNode.children, c) } : null;
 }
