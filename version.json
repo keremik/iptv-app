@@ -1,7 +1,7 @@
 {
-  "code": 39,
-  "name": "5.6",
-  "size": 6205210,
-  "sha256": "af0c88099779b9c92a5be18899783ecd072f21e689e4b1f6fce928f037b2b297",
-  "notes": "• Filme und Serien: Schalter Deutsch oder Türkisch, Kategorien nach Sprache getrennt.\n• Galatasaray hat ein eigenes Symbol in der Leiste, mit nächstem Spiel und Sendern.\n• Oben steht immer das breite Hintergrundbild, das kleine Titelbild blitzt nicht mehr auf."
+  "code": 40,
+  "name": "5.7",
+  "size": 6208375,
+  "sha256": "8587f1100d8138a5bcc7043971a8b681c714b9a698616d062205114b1c9e9460",
+  "notes": "• Filme und Serien nach Genre wie bei Netflix, das Beliebteste zuerst. Keine Jahres-Kategorien mehr.\n• Schalter Deutsch oder Türkisch zeigt jeweils den ganzen Bestand, die Startseite mischt beide.\n• „Weil du … gesehen hast“ ist weg, „Empfohlen für dich“ bleibt."
 }

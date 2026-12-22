@@ -67,6 +67,14 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 5.7: Genres statt Anbieter-Kategorien.**
+  - „Filme“ und „Serien“ zeigen je Sprache einen gemeinsamen Bestand, geordnet nach Genre wie bei Netflix, das Beliebteste zuerst.
+    Kategorien wie „Yerli Film 2024“ gibt es nicht mehr. Dazu „Neue Filme“/„Neue Serien“ und am Ende „Alle Filme“/„Alle Serien“.
+  - Genre und Beliebtheit kommen von TMDB (Schlüssel nötig): beim ersten Mal im Hintergrund geladen, alle drei Tage erneuert.
+    Was TMDB nicht kennt, ordnen Genre-Angabe und Kategoriename des Anbieters ein, der Rest steht unter „Alle Filme“.
+  - Auf „Türkisch“ stehen türkische Produktionen vor synchronisierten. Die Startseite mischt beide Sprachen.
+  - „Weil du … gesehen hast“ entfällt, „Empfohlen für dich“ bleibt. Pornografische Inhalte
+    des Anbieters blendet die App überall aus (Filme, Serien, Sender, Suche).
 - **Neu in 5.6: Sprachschalter, eigene Seite für den Verein, breite Hintergrundbilder.**
   - **Spiele des Vereins:** eigenes Symbol in der Leiste (Galatasaray: verschlungenes GS in Rot und Gelb, andere Vereine: Fußball).
     Die Seite zeigt das nächste Spiel mit Anstoßzeit, die Sender dazu und die drei Spiele danach. Auf der Startseite steht
