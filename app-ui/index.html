@@ -696,8 +696,8 @@
       <div class="chips"><button type="button" class="chip" id="updBtn">Nach Update suchen</button></div>
     </div>
     <div class="sgroup" id="tmdbGroup">
-      <h3>Filmdatenbank TMDB: Top 10, Suche nach Genre, Besetzung</h3>
-      <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB zeigt die Startseite „Top 10 der letzten Woche“, die Suche findet
+      <h3>Filmdatenbank TMDB: Genres, Top 10, Suche nach Genre, Besetzung</h3>
+      <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB ordnet die App Filme und Serien nach Genre und Beliebtheit, zeigt die „Top 10 der letzten Woche“, die Suche findet
         Filme nach Genre und Thema („türkische Komödien“, „Film über Autos“), die Details zeigen Besetzung und Filmreihe, und Titel ohne Bild bekommen ihr Poster. So bekommst du ihn: themoviedb.org → Konto anlegen → Einstellungen → API → Schlüssel anfordern
         (Developer, privater Zweck) → den „API-Schlüssel“ (32 Zeichen) hier eintragen.</p>
       <div class="teamrow"><input id="tmdbIn" placeholder="API-Schlüssel (32 Zeichen)" autocomplete="off" spellcheck="false"><button type="button" class="btn more" id="tmdbCheck">Prüfen</button></div>
@@ -912,7 +912,7 @@ const store = {
     const s = JSON.stringify(v);
     try { localStorage.setItem(k, s); } catch (e) {
       // Speicher voll: neu ermittelbare Zwischenspeicher (Logos, Senderprüfung, Top 10, Spielplan) opfern, dann noch einmal
-      try { ['logoMemo', 'probe', 'top10', 'topics', 'fixtures', 'teamInfo'].forEach(x => { if (x !== k) localStorage.removeItem(x); }); localStorage.setItem(k, s); } catch (e2) {}
+      try { ['logoMemo', 'probe', 'top10', 'topics', 'genres_movie', 'genres_series', 'fixtures', 'teamInfo'].forEach(x => { if (x !== k) localStorage.removeItem(x); }); localStorage.setItem(k, s); } catch (e2) {}
     }
   },
 };
@@ -1184,11 +1184,18 @@ function norm(k, x) {
   return { kind: 'series', id: x.series_id, name: p.title, raw, img: x.cover, cat: x.category_id, tmdb: x.tmdb || x.tmdb_id || '', plot: x.plot, genre: x.genre,
     rating: x.rating, year: year(x.releaseDate || x.release_date) || p.year, backdrop: first(x.backdrop_path), added: +x.last_modified || 0 };
 }
-const getCats = k => once('c' + k, () => listApi(CAT[k][0]).then(arr));
+// Pornografisches kommt gar nicht erst in die App: weder Reihen noch Suche, Sender oder Vorschläge.
+// Erkannt am Namen der Kategorie, an der Kennung des Anbieters und bei Sendern am Namen („xXx – Triple X“ ist ein normaler Film).
+const ADULT_RE = /(\b(xxx|adults?|erotik|erotic|erotica|porn\w*|18\s?\+|sex|yet[iİ][sş]k[iİ]n|erwachsene?n?)(?![\wşı]))|\+\s?18\b/i, ADULT_NOT = /adult swim|erwachsen werden/i;
+const ADULT_CHAN = /\b(xxx|porn\w*|brazzers|hustler|playboy|penthouse|dorcel|redlight|private tv|vivid tv|sextv|erotik|erotic)\b/i;
+const isAdultCat = name => ADULT_RE.test(String(name || '')) && !ADULT_NOT.test(String(name || ''));
+const catsRaw = k => once('r' + k, () => listApi(CAT[k][0]).then(arr));
+const getCats = k => catsRaw(k).then(l => once('c' + k, () => Promise.resolve(l.filter(c => !isAdultCat(c.category_name)))));
 const ITEMS = {};   // bereits geladene Listen (für sofortigen Zugriff ohne Warten)
-const getItems = k => once('i' + k, () => Promise.all([listApi(CAT[k][1]), k === 'live' ? getCats(k).catch(() => []) : null]).then(([a, cats]) => {
-  let list = arr(a).filter(x => !isPlaceholder(x.name)).map(x => norm(k, x));
-  if (cats) list = dropHeaders(list, cats);
+const getItems = k => once('i' + k, () => Promise.all([listApi(CAT[k][1]), catsRaw(k).catch(() => [])]).then(([a, cats]) => {
+  const ax = new Set(cats.filter(c => isAdultCat(c.category_name)).map(c => String(c.category_id)));
+  let list = arr(a).filter(x => !isPlaceholder(x.name) && !ax.has(String(x.category_id)) && +x.is_adult !== 1 && !(k === 'live' && ADULT_CHAN.test(x.name || ''))).map(x => norm(k, x));
+  if (k === 'live') list = dropHeaders(list, cats);
   return (ITEMS[k] = list);
 }));
 // Film-/Serien-Details nur für die zuletzt angesehenen Titel merken: der Info-Bereich lädt beim Stöbern jeden ausgewählten
@@ -1535,13 +1542,162 @@ function langSwitch(title, pg) {
   box.append(el('b', null, title), c);
   return box;
 }
+/* ---------- Genres statt Anbieter-Kategorien (Filme und Serien) ----------
+   „Yerli Film 2024“, „Bollywood“ usw. werden aufgelöst: alle Titel sind ein Bestand, geordnet nach Genre, das Beliebteste zuerst.
+   Genre und Beliebtheit kommen von TMDB (im Hintergrund geladen, gemerkt); was dort nicht gefunden wird, ordnen Genre-Angabe
+   und Kategoriename des Anbieters ein. Der Rest steht unter „Alle Filme“. [Name, TMDB-Nummern, Namen in TOPICS] */
+const GENRES = {
+  movie: [['Actionfilme', [28], ['Action']], ['Komödien', [35], ['Komödien']], ['Thriller', [53], ['Thriller']], ['Krimis', [80], ['Krimi']], ['Horrorfilme', [27], ['Horror']],
+    ['Dramen', [18], ['Drama']], ['Liebesfilme', [10749], ['Liebe']], ['Abenteuerfilme', [12], ['Abenteuer']], ['Science-Fiction', [878], ['Science-Fiction']], ['Fantasyfilme', [14], ['Fantasy']],
+    ['Kinder und Familie', [10751], ['Kinder und Familie']], ['Animationsfilme', [16], ['Animation']], ['Kriegsfilme', [10752], ['Krieg']], ['Historienfilme', [36], ['Historisch']],
+    ['Mystery', [9648], ['Mystery']], ['Musikfilme', [10402], ['Musik']], ['Western', [37], ['Western']], ['Dokumentationen', [99], ['Dokus']]],
+  series: [['Dramen', [18], ['Drama']], ['Komödien', [35], ['Komödien']], ['Krimis', [80], ['Krimi']], ['Action und Abenteuer', [10759], ['Action', 'Abenteuer']],
+    ['Science-Fiction und Fantasy', [10765], ['Science-Fiction', 'Fantasy']], ['Mystery', [9648], ['Mystery']], ['Thriller', [], ['Thriller']], ['Horror', [], ['Horror']], ['Liebe', [], ['Liebe']],
+    ['Kinder und Familie', [10751, 10762], ['Kinder und Familie']], ['Animation', [16], ['Animation']], ['Krieg und Politik', [10768], ['Krieg']], ['Western', [37], ['Western']],
+    ['Reality', [10764], []], ['Dokumentationen', [99], ['Dokus']]] };
+// Genres als Bitmuster: aus den TMDB-Nummern bzw. aus einem Text („Action, Komödie“, „DE Animation Kinderfilme“; je Text gemerkt)
+const maskIds = (kind, ids) => GENRES[kind].reduce((m, g, i) => g[1].some(x => ids.indexOf(x) >= 0) ? m | 1 << i : m, 0);
+const maskMemo = new Map();
+function maskText(kind, text) {
+  if (!text) return 0;
+  const k = kind + '|' + text;
+  let m = maskMemo.get(k);
+  if (m === undefined) {
+    const t = ' ' + skey(text).replace(/(science|sci) (fiction|fi)/g, 'scifi').replace(/bilim kurgu/g, 'bilimkurgu') + ' ';
+    m = GENRES[kind].reduce((a, g, i) => TOPICS.some(x => g[2].indexOf(x.n) >= 0 && x.re.test(t)) || (g[0] === 'Reality' && / reality /.test(t)) ? a | 1 << i : a, 0);
+    maskMemo.set(k, m);
+  }
+  return m;
+}
+// Gemerkte TMDB-Zuordnung je Art: { ts, key, m: { Titel-Nummer: [Genres, Beliebtheit, TMDB-Nummer] } }
+const GENRE_AGE = 3 * 864e5, genreIdxMem = {};
+let genreBusy = false, genreFailAt = 0;
+const genreKey = () => [cfg && cfg.server, langs.join(), String(tmdbKey).slice(0, 6)].join('|');
+function genreIdx(kind) {
+  let c = genreIdxMem[kind];
+  if (c === undefined) c = genreIdxMem[kind] = store.get('genres_' + kind, null);
+  const ok = !!c && !!c.m && c.key === genreKey();
+  if (tmdbKey && (!ok || Date.now() - c.ts > GENRE_AGE)) genreRefresh();
+  return ok ? c.m : null;
+}
+// alle Listen nacheinander im Hintergrund holen, danach die offene Seite neu zeichnen (nur, wenn gerade niemand darin blättert)
+function genreRefresh() {
+  if (genreBusy || Date.now() - genreFailAt < 30 * 60e3) return;
+  genreBusy = true;
+  (async () => {
+    await wait(1500);
+    for (const kind of ['movie', 'series']) {
+      const c = genreIdxMem[kind], key = genreKey();
+      if (c && c.key === key && Date.now() - c.ts < GENRE_AGE) continue;
+      const items = (await grouped(kind)).items;
+      if (!items.length) continue;
+      const m = genreMatch(kind, await genreSweep(kind), items);
+      if (key !== genreKey()) continue;
+      genreIdxMem[kind] = { ts: Date.now(), key, m };
+      store.set('genres_' + kind, genreIdxMem[kind]);
+      if ((current === kind || current === 'home') && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset < 50) {
+        const a = document.activeElement;
+        if (!a || a === document.body || inNav(a) || a.classList.contains('play')) await render(current, currentArg);
+      }
+    }
+  })().catch(() => { genreFailAt = Date.now(); }).then(() => { genreBusy = false; });
+}
+// TMDB: je Genre die bekanntesten und gerade beliebtesten Titel, dazu die aus dem eigenen Land; Titel in den Sprachen der App
+async function genreSweep(kind) {
+  const tv = kind === 'series', by = new Map(), jobs = [];
+  tmdbLangs().forEach(l => [].concat(...GENRES[kind].map(g => g[1])).forEach(id => {
+    const u = `discover/${tv ? 'tv' : 'movie'}?include_adult=false&with_genres=${id}&language=${TMDB_LOC[l]}`, own = l === 'al' ? 'sq' : l;
+    jobs.push([u + '&sort_by=vote_count.desc', 1, 4], [u + '&sort_by=popularity.desc', 1, 1]);
+    if (l !== 'en') jobs.push([`${u}&with_original_language=${own}&sort_by=vote_count.desc`, 1, 3]);
+  }));
+  // dazu die bekanntesten jedes Jahrgangs (jede Antwort nennt alle Genres eines Titels): so werden auch weniger bekannte eingeordnet
+  const thisYear = new Date().getFullYear();
+  tmdbLangs().forEach(l => { for (let y = thisYear; y >= 1980; y--) {
+    const u = `discover/${tv ? 'tv' : 'movie'}?include_adult=false&${tv ? 'first_air_date_year' : 'primary_release_year'}=${y}&language=${TMDB_LOC[l]}&sort_by=vote_count.desc`;
+    jobs.push([u, 1, tv ? 2 : y >= 2010 ? 6 : 2]);
+    if (l !== 'en' && y >= 2000) jobs.push([`${u}&with_original_language=${l === 'al' ? 'sq' : l}`, 1, tv ? 2 : 4]);
+  } });
+  let miss = 0;
+  const work = async once => {
+    while (jobs.length) {
+      while (nowPlaying) await wait(5000);   // läuft gerade etwas: der Stick soll sich um das Bild kümmern
+      const [u, p, max] = jobs.shift();
+      try {
+        const d = await tmdb(`${u}&page=${p}`);
+        (d.results || []).forEach(x => {
+          const e = tmdbEntry(x), o = by.get(x.id);
+          if (o) mergeEntry(o.e, e);
+          else by.set(x.id, { e, g: maskIds(kind, x.genre_ids || []), v: x.vote_count || 0, p: x.popularity || 0, l: x.original_language });
+        });
+        if (p < max && p < (d.total_pages || 1)) jobs.push([u, p + 1, max]);
+      } catch (e) { if (++miss > 8 || once === true) throw e; }
+      if (once === true) return;
+    }
+  };
+  await work(true);   // antwortet TMDB nicht, bleibt es bei dieser einen Anfrage
+  await Promise.all(LITE ? [work(), work(), work()] : [work(), work(), work(), work(), work()]);
+  return by;
+}
+// Treffer in der eigenen Liste (alle Fassungen). Heimische Titel haben weltweit wenige Stimmen und zählen in ihrer Sprache mehr
+// (auf „Türkisch“ stehen türkische Produktionen vor synchronisierten).
+function genreMatch(kind, by, items) {
+  const ix = matchIndex(items), out = {}, near = (it, y) => !it.year || !y || Math.abs(it.year - y) <= 1;
+  by.forEach((x, id) => {
+    let c = (ix.t.get(String(id)) || []).slice();
+    x.e.n.forEach(n => { c = c.concat((ix.n.get(n) || []).filter(it => near(it, x.e.y))); });
+    if (!c.length && x.e.y) x.e.s.forEach(n => { c = c.concat((ix.n.get(n) || []).filter(it => it.year && near(it, x.e.y))); });
+    c.forEach(it => {
+      const own = x.l === it.lang && x.l !== 'en', first = own && x.l === 'tr' && x.v >= 5 ? 4 : 0;
+      const sc = Math.round((first + Math.log10(1 + x.v * (own ? 6 : 1)) + 0.7 * Math.log10(1 + x.p)) * 100) / 100, o = out[it.id];
+      if (!o || o[1] < sc) out[it.id] = [x.g, sc, id];
+    });
+  });
+  return out;
+}
+// Reihen einer Sprache: Genres, „Alle Filme“
+const genreMemo = new WeakMap();
+function genreRows(kind, items, groups) {
+  const idx = genreIdx(kind), old = genreMemo.get(items);
+  if (old && old.idx === idx && old.langs === langs.join()) return old.out;
+  const cat = {}, buckets = GENRES[kind].map(() => []);
+  groups.forEach(g => g.items.forEach(it => { cat[it.cat] = g.raw || ''; }));
+  // eine Fassung je Titel; Titel ohne erkennbare Sprache gehören dazu
+  const own = sugg(items), rest = langs.length ? items.filter(it => langs.indexOf(it.lang) < 0) : [], all = own.concat(rest);
+  const sc = it => { const x = idx && idx[it.id]; return x ? x[1] : 0; };
+  const good = it => (parseFloat(it.rating) || 0) >= 7 ? 1 : 0;
+  all.sort((a, b) => sc(b) - sc(a) || good(b) - good(a) || b.added - a.added);
+  all.forEach(it => {
+    const x = idx && idx[it.id], m = (x && x[0]) || maskText(kind, it.genre) || maskText(kind, cat[it.cat]);
+    if (m) buckets.forEach((l, i) => { if (m & 1 << i) l.push(it); });
+  });
+  const out = { all, genres: buckets.map((l, i) => ({ title: GENRES[kind][i][0], items: l, i })).filter(g => g.items.length >= 3) };
+  genreMemo.set(items, { idx, langs: langs.join(), out });
+  return out;
+}
+// Startseite: Genres nach Sehgewohnheit; mehrere Sprachen gemischt (abwechselnd), derselbe Film nur einmal („Der Pate“ / „Baba“)
+function homeGenres(kind, g) {
+  const label = kind === 'series' ? 'Serien' : 'Filme', opts = langOpts(g.items), w = GENRES[kind].map(() => 0), pre = kind + ':', out = [], idx = genreIdx(kind) || {};
+  Object.keys(prefs.genre || {}).forEach(k => { if (k.indexOf(pre) === 0) { const m = maskText(kind, k.slice(pre.length)); w.forEach((x, i) => { if (m & 1 << i) w[i] += prefs.genre[k]; }); } });
+  const parts = (opts.length ? opts : ['']).map(l => genreRows(kind, l ? langPart(g.items, l) : g.items, g.groups).genres);
+  GENRES[kind].map((x, i) => i).sort((a, b) => w[b] - w[a] || a - b).forEach(i => {
+    const lists = parts.map(rows => (rows.filter(x => x.i === i)[0] || { items: [] }).items), items = [], seen = new Set();
+    for (let n = 0, max = Math.max(...lists.map(l => l.length)); n < max; n++) lists.forEach(l => {
+      const it = l[n], x = it && idx[it.id], k = it && (x ? 't' + x[2] : nkOf(it) + '|' + (it.year || ''));
+      if (it && !seen.has(k)) { seen.add(k); items.push(it); }
+    });
+    if (items.length >= 5) out.push({ title: rowTitle(label, GENRES[kind][i][0]), items, cat: kind });
+  });
+  return out;
+}
 // Seite „Filme“ bzw. „Serien“
 async function kindPage(kind) {
-  const pg = langPage(await grouped(kind)), own = sugg(pg.items), rec = recommend(kind, own, 40), sw = langSwitch(kind === 'series' ? 'Serien' : 'Filme', pg);
-  const h = hero(pickHero(rec) || pickHero(own, kind));
+  const pg = langPage(await grouped(kind)), own = sugg(pg.items), rec = recommend(kind, own, 40), label = kind === 'series' ? 'Serien' : 'Filme', sw = langSwitch(label, pg);
+  const h = hero(pickHero(rec) || pickHero(own, kind)), gr = genreRows(kind, pg.items, pg.groups);
   if (h && sw) h.append(sw);
-  return { hero: h, top: h ? [] : [sw], rows: curate([top10Row(kind, own), { title: 'Empfohlen für dich', items: rec, fresh: true }, becauseRow(kind, own),
-           { title: 'Neu hinzugefügt', items: newest(own).slice(0, 80), fresh: true }, ...pg.groups]) };
+  return { hero: h, top: h ? [] : [sw], rows: curate([top10Row(kind, own), { title: 'Empfohlen für dich', items: rec, fresh: true },
+           { title: 'Neue ' + label, items: newest(gr.all).slice(0, 80), fresh: true },
+           ...gr.genres.map(g => ({ title: g.title, items: g.items })),   // die Sprache zeigt schon der Schalter
+           { title: 'Alle ' + label, items: gr.all }]) };
 }
 async function grouped(k) {
   const [cats, all] = await Promise.all([getCats(k).catch(() => []), getItems(k)]);
@@ -1768,23 +1924,7 @@ function recommend(kind, items, max) {
   }
   return out;
 }
-// „Weil du X gesehen hast“: gleiche Genres zählen am meisten, dann gleiche Kategorie; nie X selbst (auch nicht in anderer Fassung)
-function becauseRow(kind, items) {
-  const l = prefs.last[kind];
-  if (!l) return null;
-  const pre = kind === 'series' ? 's' : 'm', lk = titleKey(l.name);
-  if (ratings()[pre + l.id] === -1 || pmap('noW')[pre + ':' + lk]) return null;   // abgelehnt: keine Vorschläge dazu
-  const fresh = notSeen(kind), g = genresOf(l.genre), cat = String(l.cat), sc = [];
-  for (const it of items) {
-    let s = String(it.cat) === cat ? 1 : 0;
-    if (g.length && it.genre) { const xg = genresOfIt(it); for (const t of g) if (xg.indexOf(t) >= 0) s += 2; }
-    if (s && String(it.id) !== String(l.id) && nkOf(it) !== lk && fresh(it)) sc.push([it, s]);
-  }
-  const good = it => (parseFloat(it.rating) || 0) >= 7 ? 1 : 0;
-  const list = sc.sort((a, b) => b[1] - a[1] || good(b[0]) - good(a[0]) || b[0].added - a[0].added).slice(0, 40).map(x => x[0]);
-  return list.length >= 4 ? { title: `Weil du „${pretty(l.name).title}“ gesehen hast`, items: list, fresh: true } : null;
-}
-// Für Vorschläge (Titelbild, Empfohlen, Weil du ..., Neu bei ...): nur Inhalte in den gewählten Sprachen;
+// Für Vorschläge (Titelbild, Empfohlen, Neue Filme ...): nur Inhalte in den gewählten Sprachen;
 // gibt es einen Film in mehreren Sprachen, nur die bevorzugte Fassung (Reihenfolge: Deutsch, Türkisch, ...).
 // Die Kategorien bleiben davon unberührt.
 const langRank = k => { const i = LANG_KEYS.indexOf(k); return i < 0 ? 99 : i; };
@@ -1884,13 +2024,6 @@ function curate(defs) {
 }
 // Kategorien für die Startseite: was du oft schaust zuerst, dann die Reihenfolge des Anbieters, Abgelehntes zuletzt.
 // Sehr kleine Kategorien und Erwachsenen-Inhalte erscheinen nicht auf der Startseite.
-const ADULT_RE = /\b(xxx|adult|adults|erotik|erotic|porno?|18\+)/i;
-function homeCats(kind, groups) {
-  const pre = kind + ':';
-  return groups.filter(g => g.items.length >= 5 && !ADULT_RE.test(g.raw || g.title))
-    .map((g, i) => [g, i, prefs.cat[pre + g.items[0].cat] || 0])
-    .sort((a, b) => Math.max(b[2], 0) - Math.max(a[2], 0) || (a[2] < 0) - (b[2] < 0) || a[1] - b[1]).map(x => x[0]);
-}
 const resumeOf = key => resumes()[key];
 
 /* ---------- Ansichten ---------- */
@@ -2411,12 +2544,6 @@ setInterval(() => {
 }, 60e3);
 
 // Überschrift auf der Startseite: "Filme · Kino Action", ohne Dopplung wie "Serien · Serien"
-// neueste Titel, je Sprache eine eigene Reihe
-function perLang(all, title, items) {
-  const o = langOpts(items), l = newest(items);
-  if (!o.length) return [{ title: all, items: l.slice(0, 80), fresh: true }];
-  return o.map(k => { const a = []; for (const it of l) { if (it.lang === k) a.push(it); if (a.length >= 80) break; } return { title: `${title} auf ${LANGS[k].label}`, items: a, fresh: true }; });
-}
 const rowTitle = (label, title) => fold(title).includes(fold(label).slice(0, 4)) ? title : `${label} · ${title}`;
 
 const VIEWS = {
@@ -2426,22 +2553,18 @@ const VIEWS = {
     const [M, S, L] = res.map(r => r.status === 'fulfilled' ? r.value : { items: [], groups: [], all: [] });
     const sM = sugg(M.items), sS = sugg(S.items);
     const recM = recommend('movie', sM, 30), recS = recommend('series', sS, 30);
-    const lastM = prefs.last.movie, lastS = prefs.last.series;
-    const because = lastS && (!lastM || lastS.ts > lastM.ts)
-      ? becauseRow('series', sS) || becauseRow('movie', sM)
-      : becauseRow('movie', sM) || becauseRow('series', sS);
     const rows = [resumeRow(), top10Row('movie', sM), top10Row('series', sS),
       { id: 'row-recent', title: 'Zuletzt gesehene Sender', items: recentChannels(L.all, 12) },
       { title: 'Deine Sender', items: topChannels(L.all, 14) },
       { title: 'Empfohlen für dich', items: mix(recM, recS).slice(0, 40), fresh: true },
-      favRow(), because,
-      ...perLang('Neu bei Filmen', 'Neue Filme', sM), ...perLang('Neue Serien', 'Neue Serien', sS)];
+      favRow(),
+      { title: 'Neue Filme', items: newest(sM).slice(0, 80), fresh: true }, { title: 'Neue Serien', items: newest(sS).slice(0, 80), fresh: true }];
     if (L.groups[0]) rows.push({ title: rowTitle('Live TV', L.groups[0].title), items: L.groups[0].items });
-    // Kategorien: was du oft schaust zuerst; Reihen, die nur Gezeigtes wiederholen, fallen weg (höchstens 6 je Art)
-    const mc = homeCats('movie', M.groups), sc = homeCats('series', S.groups);
+    // Genres: was du oft schaust zuerst; Reihen, die nur Gezeigtes wiederholen, fallen weg (höchstens 6 je Art)
+    const mc = homeGenres('movie', M), sc = homeGenres('series', S);
     for (let i = 0; i < 10; i++) {
-      if (mc[i]) rows.push({ title: withLang(rowTitle('Filme', mc[i].short), mc[i].title !== mc[i].short && mc[i].lang), items: mc[i].items, cat: 'movie' });
-      if (sc[i]) rows.push({ title: withLang(rowTitle('Serien', sc[i].short), sc[i].title !== sc[i].short && sc[i].lang), items: sc[i].items, cat: 'series' });
+      if (mc[i]) rows.push(mc[i]);
+      if (sc[i]) rows.push(sc[i]);
       if (L.groups[i + 1] && i < 3) rows.push({ title: rowTitle('Live TV', L.groups[i + 1].title), items: L.groups[i + 1].items });
     }
     checkNewEpisodes(S.items);
@@ -3657,10 +3780,10 @@ function fuzzyKind(k, items, q) {
   ns.sort((a, b) => a - b).forEach(n => { const b = hitBucket(k, 4, idx[n].it); (buckets[b] || (buckets[b] = [])).push(idx[n]); });
   return rankHits(k, buckets);
 }
-// Kategorien, deren Name passt ("Netflix", "Marvel", "Spor"): als Knöpfe über den Treffern
+// Sender-Kategorien, deren Name passt ("Spor"): als Knöpfe über den Treffern (Filme und Serien kennen nur noch Genres)
 function searchCats(q, kinds) {
   const out = [];
-  kinds.forEach(([k, label, g]) => (g.groups || []).forEach(c => {
+  kinds.filter(x => x[0] === 'live').forEach(([k, label, g]) => (g.groups || []).forEach(c => {
     if (!c.items || !c.items.length || c.title === 'Weitere') return;
     if (c._sk === undefined) c._sk = ' ' + skey(c.short || c.title) + ' ';
     if (allToks(c._sk, q.toks)) out.push({ k, label, c });
