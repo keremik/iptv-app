@@ -1884,6 +1884,8 @@ class MainActivity : AppCompatActivity() {
     super.onResume()
     runJs("window.__player&&__player.shown&&__player.shown()")
     updater.resumed()
+    // Rückkehr zählt als Bedienung (sonst käme nach einer Nacht im Standby sofort „Schaust du noch?“)
+    if (!stillAsk) lastInputAt = SystemClock.uptimeMillis()
     browser?.let { try { it.onResume() } catch (e: Exception) {} }
     main.removeCallbacks(bgRelease)
     val p = player
