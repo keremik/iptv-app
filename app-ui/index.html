@@ -923,7 +923,10 @@ const store = {
     const s = JSON.stringify(v);
     try { localStorage.setItem(k, s); } catch (e) {
       // Speicher voll: neu ermittelbare Zwischenspeicher (Logos, Senderprüfung, Top 10, Spielplan) opfern, dann noch einmal
-      try { ['logoMemo', 'probe', 'top10', 'topics', 'genres_movie', 'genres_series', 'fixtures', 'teamInfo'].forEach(x => { if (x !== k) localStorage.removeItem(x); }); localStorage.setItem(k, s); } catch (e2) {}
+      for (const x of ['logoMemo', 'topics', 'top10', 'fixtures', 'teamInfo', 'probe', 'genres_series', 'genres_movie']) {
+        if (x === k || /^genres_/.test(k) && /^genres_/.test(x)) continue;
+        try { localStorage.removeItem(x); localStorage.setItem(k, s); return; } catch (e2) {}
+      }
     }
   },
 };
@@ -1583,74 +1586,181 @@ function maskText(kind, text) {
   }
   return m;
 }
-// Gemerkte TMDB-Zuordnung je Art: { ts, key, v, m: { Titel-Nummer: [Genres, Beliebtheit, TMDB-Nummer, Jahr] } }
-const GENRE_AGE = 3 * 864e5, GENRE_V = 2, genreIdxMem = {};
+// Gemerkte TMDB-Zuordnung je Art: { ts, key, v, step, full, m: { Titel-Nummer: [Genres, Beliebtheit, TMDB-Nummer, Jahr, Tag, Sicherheit] } }
+// step: nächster Abschnitt der Listen (-1 = alle da), full: auch die Einzelsuche ist durch.
+// Jahr: bei Serien das der neuesten Folge (0 = noch unbekannt). Tag: einzeln nachgeschlagen (auch vergeblich: Nummer 0).
+const GENRE_AGE = 3 * 864e5, GENRE_V = 3, genreIdxMem = {}, genreRan = {};
+const DAY = () => Math.floor(Date.now() / 864e5);
 let genreBusy = false, genreFailAt = 0;
 const genreKey = () => [cfg && cfg.server, langs.join(), String(tmdbKey).slice(0, 6)].join('|');
+const genreStale = (c, key) => !c || !c.m || c.key !== key || c.v !== GENRE_V || c.step >= 0 || Date.now() - c.ts > GENRE_AGE;
 function genreIdx(kind) {
   let c = genreIdxMem[kind];
   if (c === undefined) c = genreIdxMem[kind] = store.get('genres_' + kind, null);
-  const ok = !!c && !!c.m && c.key === genreKey();
-  if (tmdbKey && (!ok || c.v !== GENRE_V || Date.now() - c.ts > GENRE_AGE)) genreRefresh();
-  return ok ? c.m : null;
+  const key = genreKey();
+  if (tmdbKey && (genreStale(c, key) || !c.full && genreRan[kind] !== key)) genreRefresh();
+  return c && c.m && c.key === key ? c.m : null;
 }
-// alle Listen nacheinander im Hintergrund holen, danach die offene Seite neu zeichnen (nur, wenn gerade niemand darin blättert)
+const tmdbNo = (idx, it) => { const x = idx && idx[it.id]; return x ? x[2] : 0; };
+// Jahr zum Anzeigen: bei Serien das der neuesten Folge; ist nur der Start bekannt, lieber keins
+function yearShown(it) {
+  if (it.kind !== 'series') return it.year || '';
+  const c = genreIdxMem.series, x = c && c.m && c.m[it.id];
+  return it.lastYear || (x && x[3] > 1900 && x[3]) || '';
+}
+// alle Listen nacheinander im Hintergrund holen, danach die offene Seite neu zeichnen (nur, wenn gerade niemand darin blättert).
+// Jeder Abschnitt wird gesichert: Startet der Stick mittendrin neu, geht es dort weiter.
 function genreRefresh() {
-  if (genreBusy || Date.now() - genreFailAt < 30 * 60e3) return;
+  if (genreBusy || Date.now() - genreFailAt < 5 * 60e3) return;
   genreBusy = true;
+  const key = genreKey();
   (async () => {
     await wait(1500);
+    for (const kind of ['movie', 'series']) if (genreStale(genreIdxMem[kind], key)) await genreSweep(kind, key);
+    // danach einzeln, was die Listen nicht enthielten (weniger bekannte Titel), Neuestes zuerst
     for (const kind of ['movie', 'series']) {
-      const c = genreIdxMem[kind], key = genreKey();
-      if (c && c.key === key && c.v === GENRE_V && Date.now() - c.ts < GENRE_AGE) continue;
-      const items = (await grouped(kind)).items;
-      if (!items.length) continue;
-      const m = genreMatch(kind, await genreSweep(kind), items);
-      if (key !== genreKey()) continue;
-      genreIdxMem[kind] = { ts: Date.now(), key, v: GENRE_V, m };
-      store.set('genres_' + kind, genreIdxMem[kind]);
-      if ((current === kind || current === 'home') && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset < 50) {
-        const a = document.activeElement;
-        if (!a || a === document.body || inNav(a) || a.classList.contains('play')) await repaint();
-      }
+      const c = genreIdxMem[kind];
+      if (genreStale(c, key) || c.full || genreRan[kind] === key) continue;
+      genreRan[kind] = key;
+      if (await genreFill(kind, c, (await grouped(kind)).items, key)) await genreRedraw(kind);
     }
-  })().catch(() => { genreFailAt = Date.now(); }).then(() => { genreBusy = false; });
+  })().catch(() => { if (key === genreKey()) genreFailAt = Date.now(); }).then(() => { genreBusy = false; if (key !== genreKey() && cfg && tmdbKey) genreRefresh(); });
 }
-// TMDB: je Genre die bekanntesten und gerade beliebtesten Titel, dazu die aus dem eigenen Land; Titel in den Sprachen der App
-async function genreSweep(kind) {
-  const tv = kind === 'series', by = new Map(), jobs = [];
-  tmdbLangs().forEach(l => [].concat(...GENRES[kind].map(g => g[1])).forEach(id => {
-    const u = `discover/${tv ? 'tv' : 'movie'}?include_adult=false&with_genres=${id}&language=${TMDB_LOC[l]}`, own = l === 'al' ? 'sq' : l;
-    jobs.push([u + '&sort_by=vote_count.desc', 1, 4], [u + '&sort_by=popularity.desc', 1, 1]);
-    if (l !== 'en') jobs.push([`${u}&with_original_language=${own}&sort_by=vote_count.desc`, 1, 3]);
-  }));
-  // dazu die bekanntesten jedes Jahrgangs (jede Antwort nennt alle Genres eines Titels): so werden auch weniger bekannte eingeordnet
-  const thisYear = new Date().getFullYear();
-  tmdbLangs().forEach(l => { for (let y = thisYear; y >= 1980; y--) {
-    const u = `discover/${tv ? 'tv' : 'movie'}?include_adult=false&${tv ? 'first_air_date_year' : 'primary_release_year'}=${y}&language=${TMDB_LOC[l]}&sort_by=vote_count.desc`;
-    jobs.push([u, 1, tv ? 2 : y >= 2010 ? 6 : 2]);
-    if (l !== 'en' && y >= 2000) jobs.push([`${u}&with_original_language=${l === 'al' ? 'sq' : l}`, 1, tv ? 2 : 4]);
-  } });
-  let miss = 0;
-  const work = async once => {
-    while (jobs.length) {
-      while (nowPlaying) await wait(5000);   // läuft gerade etwas: der Stick soll sich um das Bild kümmern
-      const [u, p, max] = jobs.shift();
-      try {
-        const d = await tmdb(`${u}&page=${p}`);
-        (d.results || []).forEach(x => {
-          const e = tmdbEntry(x), o = by.get(x.id);
-          if (o) mergeEntry(o.e, e);
-          else by.set(x.id, { e, g: maskIds(kind, x.genre_ids || []), v: x.vote_count || 0, r: x.vote_average || 0, p: x.popularity || 0, l: x.original_language });
-        });
-        if (p < max && p < (d.total_pages || 1)) jobs.push([u, p + 1, max]);
-      } catch (e) { if (++miss > 8 || once === true) throw e; }
-      if (once === true) return;
+async function genreRedraw(kind) {
+  await wait(0);
+  if ((current === kind || current === 'home') && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset < 50) {
+    const a = document.activeElement;
+    if (!a || a === document.body || inNav(a) || a.classList.contains('play')) await repaint();
+  }
+}
+const genreSame = key => { if (key !== genreKey()) throw new Error('Konto gewechselt'); };
+// Aufträge nacheinander abarbeiten: pausiert, solange etwas läuft oder die App im Hintergrund ist; antwortet TMDB nicht, nur eine Anfrage
+async function genreWork(jobs, run) {
+  let miss = 0, first = true, dead = false, until = 0;
+  const one = async () => {
+    const j = jobs.shift();
+    try { await run(j); miss = 0; }
+    catch (e) {
+      const busy = /TMDB 429/.test(e.message);   // zu viele Anfragen: alle warten
+      if (first && !busy || ++miss > 8) { dead = true; throw e; }
+      if (busy) until = Date.now() + 10e3;
+      if (!j.again) { j.again = true; jobs.push(j); }
+    }
+    first = false;
+  };
+  const loop = async () => {
+    while (jobs.length && !dead) {
+      if (nowPlaying || document.hidden || Date.now() < until) await wait(nowPlaying || document.hidden ? 5000 : 500);
+      else await one();
     }
   };
-  await work(true);   // antwortet TMDB nicht, bleibt es bei dieser einen Anfrage
-  await Promise.all(LITE ? [work(), work(), work()] : [work(), work(), work(), work(), work()]);
-  return by;
+  if (!jobs.length) return;
+  await one();
+  await Promise.all(Array.from({ length: LITE ? 3 : 5 }, loop));
+}
+// TMDB-Listen in den Sprachen der App, in Abschnitten. Gründlich bei den letzten 6 Jahren (sie stehen vorn in den Reihen), sparsamer bei Älterem.
+function genreSteps(kind) {
+  const tv = kind === 'series', now = new Date().getFullYear(), min = newMin(), what = `discover/${tv ? 'tv' : 'movie'}?include_adult=false`, out = [];
+  const lg = tmdbLangs().map(l => ({ l, loc: `&language=${TMDB_LOC[l]}`, orig: l === 'en' ? '' : `&with_original_language=${l === 'al' ? 'sq' : l}` })), votes = '&sort_by=vote_count.desc';
+  const step = fn => { const jobs = []; lg.forEach(x => fn(x, (u, max, y) => jobs.push({ u, max, y: y || 0, p: 1 }))); out.push(jobs); };
+  // je Jahr die bekanntesten Titel und die eigenen Produktionen. Serien: alles, wovon in dem Jahr eine Folge lief
+  for (let y = now; y >= min; y--) step((x, add) => {
+    const u = what + (tv ? `&air_date.gte=${y}-01-01&air_date.lte=${y}-12-31` : `&primary_release_year=${y}`) + x.loc + votes;
+    add(u, tv ? 8 : 20, tv ? y : 0);
+    if (x.orig) add(u + x.orig, x.l === 'tr' ? 25 : 10, tv ? y : 0);
+  });
+  // je Genre die bekanntesten und gerade beliebtesten, dazu die aus dem eigenen Land
+  const ids = [].concat(...GENRES[kind].map(g => g[1]));
+  for (let i = 0; i < ids.length; i += 7) step((x, add) => ids.slice(i, i + 7).forEach(id => {
+    const u = `${what}&with_genres=${id}${x.loc}`;
+    add(u + votes, 3); add(u + '&sort_by=popularity.desc', 1);
+    if (x.orig) add(u + votes + x.orig, 3);
+  }));
+  step((x, add) => { for (let y = min - 1; y >= 1980; y--) add(`${what}&${tv ? 'first_air_date_year' : 'primary_release_year'}=${y}${x.loc}${votes}`, y >= 2010 ? 2 : 1); });
+  return out;
+}
+async function genreSweep(kind, key) {
+  const steps = genreSteps(kind), recent = NEW_YEARS + 1, saved = store.get('genres_' + kind, null), before = genreIdxMem[kind];
+  const ok = saved && saved.m && saved.key === key && saved.v === GENRE_V;
+  const c = ok ? saved : { ts: 0, key, v: GENRE_V, step: 0, full: false, m: {} };
+  if (!(c.step >= 0)) c.step = 0;
+  if (!(await grouped(kind)).items.length) return;
+  while (c.step >= 0) {
+    const by = new Map();
+    await genreWork(steps[c.step], async j => {
+      const d = await tmdb(`${j.u}&page=${j.p}`);
+      (d.results || []).forEach(x => genreAdd(kind, by, x, j.y));
+      if (j.p < j.max && j.p < (d.total_pages || 1)) steps[c.step].push({ u: j.u, p: j.p + 1, max: j.max, y: j.y });
+    });
+    const items = (await grouped(kind)).items;
+    await matchWarm(items);
+    genreSame(key);
+    const hit = genreMatch(kind, by, items);
+    Object.keys(hit).forEach(id => genrePut(kind, c.m, id, hit[id]));
+    const end = ++c.step >= steps.length;
+    // schon vorher zeigen, wenn es noch nichts gibt: zuerst das laufende Jahr, dann alles Neue
+    const show = end || !c.ts && (c.step === recent || c.step === 1 && !(before && before.key === key));
+    if (end) {
+      const have = {}; items.forEach(it => { have[it.id] = 1; });
+      // Verschwundenes weg, vergebliche Einzelsuchen nach einem Monat noch einmal
+      Object.keys(c.m).forEach(id => { const x = c.m[id]; if (!have[id] || !x[2] && DAY() - x[4] >= 30) delete c.m[id]; });
+      c.step = -1; c.ts = Date.now(); c.full = false;
+    }
+    await wait(0);
+    if (show) { c.m = Object.assign({}, c.m); genreIdxMem[kind] = c; }   // neues Objekt: gemerkte Reihen gelten nicht mehr
+    store.set('genres_' + kind, c);
+    if (show) await genreRedraw(kind);
+  }
+}
+// Zuordnung eintragen; steht schon eine andere da, gewinnt die sicherere, dann die beliebtere
+function genrePut(kind, m, id, x) {
+  const o = m[id];
+  if (o && o[2] && o[2] !== x[2] && (o[5] > x[5] || o[5] === x[5] && o[1] >= x[1])) return;
+  if (o && o[2] === x[2]) {
+    // einzeln nachgeschlagenes Jahr behalten; läuft die Serie laut Liste wieder, noch einmal nachschlagen
+    if (o[4] && !(kind === 'series' && x[3] > o[3])) { x[3] = o[3]; x[4] = o[4]; }
+    else x[3] = Math.max(x[3], o[3]);
+  }
+  m[id] = x;
+}
+function genreAdd(kind, by, x, aired) {
+  const e = tmdbEntry(x), o = by.get(x.id);
+  if (o) { mergeEntry(o.e, e); o.a = Math.max(o.a, aired || 0); }
+  else by.set(x.id, { e, g: maskIds(kind, x.genre_ids || []), v: x.vote_count || 0, r: x.vote_average || 0, p: x.popularity || 0, l: x.original_language, a: aired || 0 });
+}
+// Neue Titel, die in keiner Liste standen, einzeln suchen; bei Serien außerdem das Jahr der neuesten Folge nachschlagen.
+// Höchstens 1500 je Start der App, der Rest beim nächsten Mal. Ergebnis: Zahl der neuen Zuordnungen.
+async function genreFill(kind, c, items, key) {
+  const tv = kind === 'series', min = newMin(), m = c.m, jobs = [], seen = new Map();
+  items.slice().sort((a, b) => b.added - a.added).forEach(it => {
+    const x = m[it.id];
+    if (x && (x[4] || !tv || x[3] && +it.year >= min)) return;   // ältere Serien immer: in den Listen zählen auch Sonderfolgen
+    if (!tv && !x && it.year && it.year < min) return;   // Älteres steht ohnehin nur unter „Alle …“
+    const k = x ? 'x' + x[2] : [topicKey(it.name), it.year || '', it.lang].join('|'), j = seen.get(k);
+    if (j) { j.its.push(it); return; }
+    const n = { it, its: [it], id: x ? x[2] : 0 }; seen.set(k, n); jobs.push(n);
+  });
+  const all = jobs.length, save = () => { genreSame(key); store.set('genres_' + kind, c); }; let done = 0, found = 0;
+  jobs.splice(1500);
+  const last = async id => year((await tmdb(`tv/${id}?language=de-DE`)).last_air_date);
+  await genreWork(jobs, async j => {
+    if (j.id) { const y = +(await last(j.id)) || 1; j.its.forEach(it => { const x = m[it.id]; if (x) { x[3] = y; x[4] = DAY(); } }); found++; }
+    else {
+      const name = j.it.name, loc = TMDB_LOC[j.it.lang] || TMDB_LOC[tmdbLangs()[0]], by = new Map(), no = +String(j.it.tmdb || '').replace(/\D/g, '');
+      const one = no ? await tmdb(`${tv ? 'tv' : 'movie'}/${no}?language=${loc}`).catch(e => { if (/TMDB 404/.test(e.message)) return {}; throw e; }) : null;
+      const d = one ? { results: one.id ? [Object.assign({ genre_ids: arr(one.genres).map(g => g.id) }, one)] : [] } : topicKey(name) ? await tmdb(`search/${tv ? 'tv' : 'movie'}?include_adult=false&query=${enc(name)}&language=${loc}${j.it.year ? `&${tv ? 'first_air_date_year' : 'year'}=${j.it.year}` : ''}`) : {};
+      (d.results || []).forEach(x => genreAdd(kind, by, x));
+      const hit = genreMatch(kind, by, j.its), h = hit[j.it.id];
+      if (h && tv) h[3] = +(await last(h[2])) || h[3];
+      j.its.forEach(it => { const x = hit[it.id]; m[it.id] = x ? [x[0], x[1], x[2], h && x[2] === h[2] ? h[3] : x[3], DAY(), x[5]] : [0, 0, 0, 0, DAY(), 0]; });
+      if (h) found++;
+    }
+    if (++done % 200 === 0) save();
+  });
+  c.full = all <= 1500;
+  c.m = Object.assign({}, m);   // neues Objekt: gemerkte Reihen gelten nicht mehr
+  save();
+  return found;
 }
 // Treffer in der eigenen Liste (alle Fassungen). Heimische Titel haben weltweit wenige Stimmen und zählen in ihrer Sprache mehr
 // (auf „Türkisch“ stehen türkische Produktionen vor synchronisierten).
@@ -1668,14 +1778,20 @@ function genreMatch(kind, by, items) {
     c.forEach(it => {
       const own = x.l === it.lang && x.l !== 'en', first = own && x.l === 'tr' && x.v >= 5 ? 6 : 0;
       const sc = Math.round((first + genreScore(x, own)) * 100) / 100, o = out[it.id];
-      if (!o || o[1] < sc) out[it.id] = [x.g, sc, id, +x.e.y || 0];
+      // zwei Filme mit gleichem Namen: Nummer des Anbieters, dann das genaue Jahr, erst danach die Beliebtheit
+      const w = String(it.tmdb || '') === String(id) ? 2 : it.year && +it.year === +x.e.y ? 1 : 0;
+      if (!o || w > o[5] || w === o[5] && o[1] < sc) out[it.id] = [x.g, sc, id, kind === 'series' ? x.a || (+x.e.y >= newMin() ? +x.e.y : 0) : +x.e.y || 0, 0, w];
     });
   });
   return out;
 }
 // In den Reihen stehen nur Titel der letzten 6 Jahre, Älteres erst unter „Alle …“. Jahr von TMDB, sonst vom Anbieter.
+// Serien: es zählt die neueste Folge, nicht der Start; kennt man nur einen älteren Start, bleibt es offen.
 const NEW_YEARS = 6;
-const isNew = (it, idx, min) => { const x = idx && idx[it.id], y = +(x && x[3]) || +it.year || 0; return y ? y >= min : null; };   // null = Jahr unbekannt
+function isNew(it, idx, min) {   // null = unbekannt
+  const x = idx && idx[it.id], t = +(x && x[3]) || 0, y = t || +it.year || 0;
+  return !y || !t && it.kind === 'series' && y < min ? null : y >= min;
+}
 const newMin = () => new Date().getFullYear() - NEW_YEARS;
 const newMemo = new WeakMap();   // dieselbe Liste behalten, damit auch das Sortieren nach Datum gemerkt bleibt
 function newOnly(kind, items) {
@@ -1734,7 +1850,7 @@ function homeGenres(kind, g) {
   GENRES[kind].map((x, i) => i).sort((a, b) => w[b] - w[a] || a - b).forEach(i => {
     const rows = parts.map(l => l.filter(x => x.i === i)[0]).filter(Boolean), items = [], seen = new Set();
     const zip = lists => { for (let n = 0, max = Math.max(0, ...lists.map(l => l.length)); n < max; n++) lists.forEach(l => {
-      const it = l[n], x = it && idx[it.id], k = it && (x ? 't' + x[2] : nkOf(it) + '|' + (it.year || ''));
+      const it = l[n], no = it && tmdbNo(idx, it), k = it && (no ? 't' + no : nkOf(it) + '|' + (it.year || ''));
       if (it && !seen.has(k)) { seen.add(k); items.push(it); }
     }); };
     zip(rows.map(x => x.items.slice(0, x.head)));
@@ -2004,7 +2120,7 @@ function recommendAll(kind, items, max) {
   if (o.length < 2) return recommend(kind, items, max);
   const idx = genreIdx(kind) || {}, ls = o.map(l => recommend(kind, langPart(items, l), max)), out = [], seen = new Set();
   for (let n = 0; n < max && out.length < max; n++) ls.forEach(l => {
-    const it = l[n], k = it && (idx[it.id] ? 't' + idx[it.id][2] : nkOf(it));
+    const it = l[n], no = it && tmdbNo(idx, it), k = it && (no ? 't' + no : nkOf(it));
     if (it && out.length < max && !seen.has(k)) { seen.add(k); out.push(it); }
   });
   return out;
@@ -2996,11 +3112,18 @@ function lazyGrid(container, items, cardOpts) {
   if (sentinel.isConnected) { io.observe(sentinel); lazyChecks.add(near); }
 }
 
+// Jahr der neuesten Folge aus der Folgenliste des Anbieters
+function newestAired(d) {
+  let m = 0;
+  seasonKeys(d).filter(s => !isSpecial(s)).forEach(s => arr(d.episodes[s]).forEach(e => { const i = e.info || {}, y = +year(i.air_date || i.releasedate || i.release_date) || 0; if (y > m) m = y; }));
+  return m;
+}
 function fillMeta(meta, d) {
   setKids(meta);
   const r = parseFloat(d.rating);
   if (r > 0) meta.append(el('span', 'rate', '★ ' + (r > 10 ? r / 10 : r).toFixed(1)));
-  if (d.year) meta.append(el('span', null, d.year));
+  const y = yearShown(d);
+  if (y) meta.append(el('span', null, y));
   if (d.duration) meta.append(el('span', null, d.duration));
   if (d.seasons) meta.append(el('span', null, d.seasons + (d.seasons === 1 ? ' Staffel' : ' Staffeln')));
   if (d.genre) meta.append(el('span', 'tag', genreDe(d.genre).slice(0, 2).join(', ')));
@@ -3588,7 +3711,7 @@ async function showDetails(it) {
       // Staffelzahl ohne Specials (Staffel 0): „2 Staffeln“ bei zwei echten, nur Specials ohne Angabe
       holdView(() => {
         putPlot(plot, i.plot || it.plot || '', () => deText(it, i));
-        fillMeta(meta, { ...it, year: year(i.releaseDate) || it.year, rating: i.rating || it.rating, genre: i.genre, seasons: seasons.filter(s => !isSpecial(s)).length });
+        fillMeta(meta, { ...it, lastYear: newestAired(d), rating: i.rating || it.rating, genre: i.genre, seasons: seasons.filter(s => !isSpecial(s)).length });
         sideInfo([['Besetzung', i.cast], ['Regie', i.director], ['Genres', genreDe(i.genre).join(', ')]]);
       });
       addTrailer(acts, it, year(i.releaseDate) || it.year);
@@ -4172,14 +4295,21 @@ async function topicFetch(t, kind, orig, pages) {
 }
 // TMDB-Liste mit dem eigenen Angebot abgleichen: Nummer, sonst Titel (Jahr darf um 1 abweichen)
 const matchIdx = new WeakMap();   // je Liste einmal: Nummer -> Titel, Name -> Titel
+const matchPut = (m, it) => {
+  const id = String(it.tmdb || '').replace(/\D/g, ''), t = +id > 0, k = t ? id : topicKey(it.name), x = t ? m.t : m.n;
+  if (k) { const a = x.get(k); if (a) a.push(it); else x.set(k, [it]); }
+};
 function matchIndex(items) {
   let m = matchIdx.get(items);
-  if (m) return m;
-  m = { t: new Map(), n: new Map() };
-  const put = (x, k, it) => { const a = x.get(k); if (a) a.push(it); else x.set(k, [it]); };
-  items.forEach(it => { const id = String(it.tmdb || '').replace(/\D/g, ''); if (+id) put(m.t, id, it); else { const n = topicKey(it.name); if (n) put(m.n, n, it); } });
-  matchIdx.set(items, m);
+  if (!m) { m = { t: new Map(), n: new Map() }; items.forEach(it => matchPut(m, it)); matchIdx.set(items, m); }
   return m;
+}
+// dasselbe in Stücken: bei 50.000 Titeln stünde die App sonst eine halbe Sekunde
+async function matchWarm(items) {
+  if (matchIdx.has(items)) return;
+  const m = { t: new Map(), n: new Map() };
+  for (let i = 0; i < items.length; i++) { matchPut(m, items[i]); if (i % 1500 === 1499) await wait(0); }
+  matchIdx.set(items, m);
 }
 function topicMatch(list, items, want) {
   const ix = matchIndex(items), byT = ix.t, byN = ix.n;
