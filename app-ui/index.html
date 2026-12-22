@@ -3070,7 +3070,7 @@ const NEW_SECS = 14 * 86400;
 function spotBadges(it, rank) {
   const b = [];
   const base = it.kind === 'resume' ? it.e : it;
-  if (rank) b.push(['hot', `Platz ${rank} heute`]);
+  if (rank) b.push(['hot', `Platz ${rank} der letzten Woche`]);
   if (it.kind === 'resume') b.push(['hot', it.e.upNext ? (it.e.fresh ? 'Neue Folge' : 'Als Nächstes') : 'Weiterschauen' + (it.e.d > 60 && it.e.t ? ' · ' + leftMin(it.e) : '')]);
   else if (it.added && Date.now() / 1000 - it.added < NEW_SECS) b.push(['', 'Neu']);
   if (it.kind === 'live') {
