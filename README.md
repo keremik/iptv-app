@@ -78,6 +78,10 @@ Gerät und braucht keinen fremden Server.
   - Die Startseite besteht nur noch aus Filmen und Serien, ohne Sender.
   - Ohne Internet erscheint „Kein Internet“ mit einem Knopf, der direkt die WLAN-Einstellungen des Sticks öffnet. Ist die
     Verbindung da, macht die App von selbst weiter.
+  - Flüssiger bei großen Angeboten: Startseite, Filme, Serien und Suche werden in kleinen Stücken berechnet, Tasten reagieren
+    auch währenddessen. Neue Listen und Genres tauschen die Seite aus, ohne dass sie kurz verschwindet.
+  - Laufende Sender werden nicht mehr nebenbei auf den Speicher des Sticks geschrieben (vorher mehrere GB pro Stunde).
+  - Dazu viele behobene Fehler bei Auswahl, Tasten, Player, Fortschritt und Rückkehr aus dem Hintergrund.
 - **Neu in 5.7: Genres statt Anbieter-Kategorien.**
   - „Filme“ und „Serien“ zeigen je Sprache einen gemeinsamen Bestand, geordnet nach Genre wie bei Netflix, das Beliebteste zuerst.
     Kategorien wie „Yerli Film 2024“ gibt es nicht mehr. Dazu „Neue Filme“/„Neue Serien“ und am Ende „Alle Filme“/„Alle Serien“.
