@@ -4904,7 +4904,7 @@ function saveProgress(force) {
   if (!np.credited && (t > 900 || (d > 0 && t / d > 0.5))) { np.credited = true; bumpCat(vodKind(np.e), np.e.cat, 3, np.e.genre); }
   const r = resumes();
   if (d > 0 && t / d > 0.95) { delete r[np.e.key]; markEpisodeDone(np.e); }
-  else if (t > 10) r[np.e.key] = { ...np.e, t, d, ts: now };
+  else if (t > 10) r[np.e.key] = { ...np.e, t, d: d || (r[np.e.key] || {}).d || 0, ts: now };   // Länge noch nicht bekannt: die gemerkte behalten
   const keys = Object.keys(r).sort((a, b) => r[b].ts - r[a].ts);
   keys.slice(50).forEach(k => delete r[k]);
   store.set('resume', r);
