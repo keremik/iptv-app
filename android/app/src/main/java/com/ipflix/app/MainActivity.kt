@@ -1013,7 +1013,7 @@ class MainActivity : AppCompatActivity() {
           runJs("window.__player&&__player.ended&&__player.ended($shownSeq)")
           // Spielt die Oberflaeche nichts Neues an (z. B. Film zu Ende), Player schliessen.
           main.postDelayed({
-            if (playToken == tok && player?.playbackState == Player.STATE_ENDED) {
+            if (playToken == tok && shownSeq == playSeq && player?.playbackState == Player.STATE_ENDED) {   // Nächstes nicht schon bestellt
               hidePlayer(); runJs("window.__player&&__player.back&&__player.back()")
             }
           }, 1500)
@@ -1596,8 +1596,7 @@ class MainActivity : AppCompatActivity() {
   private fun startTimer() { main.removeCallbacks(ticker); main.postDelayed(ticker, 5000) }
 
   private fun runJs(js: String) { webView.post { webView.evaluateJavascript(js, null) } }
-  private fun jsStr(s: String?): String =
-    "\"" + (s ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+  private fun jsStr(s: String?): String = org.json.JSONObject.quote(s ?: "")   // auch Zeilenumbrüche (Sprachsuche)
 
   // Berührung (Handy/Tablet) zählt als Bedienung; Tippen beantwortet "Schaust du noch?" mit weiterschauen
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
