@@ -376,6 +376,8 @@
   .upd .ubar i { display: block; height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
   .upd .ubtns { display: flex; flex-wrap: wrap; }
   .upd .ubtns .btn { margin: 0 12px 0 0; }
+  .upd .nwait { display: flex; align-items: center; margin: 0 0 20px; font-size: 15px; color: var(--muted); }
+  .upd .nwait .spinner { width: 20px; height: 20px; margin: 0 12px 0 0; border-width: 2px; flex: none; }
 
   /* Anmeldung */
   /* TV-Bildschirmtastatur deckt die untere Bildhälfte ab: Platz schaffen, Feld nach oben holen */
@@ -814,7 +816,10 @@ window.__player = {
   slept: function () { toast('Schlaf-Timer: Wiedergabe beendet. Gute Nacht!'); },
   // App verlassen (Home-Taste) bzw. zurückgekehrt: Sehzeit sichern bzw. neu beginnen
   hidden: function () { endLive(); saveProgress(true); },
+  // WLAN/Netzwerk weg bzw. wieder da (Android meldet es sofort)
+  net: function (on) { if (on) netBack(); else netCheck(1500); },
   shown: function () {
+    netCheck(1500);
     listsMaybeRefresh('resume', 10 * 60e3);
     updMaybe();
     if (renderFailed && cfg && !$('#main').hidden) render(current, currentArg);   // zurück in der App: Fehlerseite gleich neu versuchen
@@ -2022,8 +2027,6 @@ function curate(defs) {
   });
   return out;
 }
-// Kategorien für die Startseite: was du oft schaust zuerst, dann die Reihenfolge des Anbieters, Abgelehntes zuletzt.
-// Sehr kleine Kategorien und Erwachsenen-Inhalte erscheinen nicht auf der Startseite.
 const resumeOf = key => resumes()[key];
 
 /* ---------- Ansichten ---------- */
@@ -2122,6 +2125,7 @@ async function render(name, arg) {
     const again = button('btn play', 'Erneut versuchen', () => render(name, arg));
     const acct = button('btn more', 'Zugangsdaten prüfen', showLogin);
     const btns = el('div', 'failbtns'); btns.append(again, acct);
+    if (net && WIFI) btns.append(button('btn more', 'WLAN-Einstellungen', openWifi));   // verbunden, aber der Router hat kein Internet
     box.append(el('h2', null, net ? 'Anbieter nicht erreichbar' : 'Laden fehlgeschlagen'), el('p', null, friendlyErr(e)));
     if (busy) box.append(el('p', 'failauto', 'IPFLIX versucht es im Hintergrund weiter und lädt von selbst, sobald der Anbieter wieder antwortet.'));
     box.append(btns);
@@ -2134,7 +2138,7 @@ async function render(name, arg) {
 // Fehlerseite: im Hintergrund nachsehen, ob der Anbieter wieder antwortet, und dann von selbst neu laden
 // (10 s, 20 s, 30 s ... höchstens jede Minute; nicht während Player/Einstellungen offen sind)
 let failRetryT = 0, failN = 0;
-function failRetry(token) {
+function failRetry(token, ms) {
   clearTimeout(failRetryT);
   failN = Math.min(failN + 1, 6);
   failRetryT = setTimeout(() => {
@@ -2151,7 +2155,7 @@ function failRetry(token) {
         if (had && (!a || a === document.body)) { const f = $('#main').querySelector('.hero .btn.play, #rows .card, .failbox .btn') || $('.links button.on'); if (f) f.focus(); }
       });
     }, () => failRetry(token));
-  }, failN * 10e3);
+  }, ms || failN * 10e3);
 }
 window.addEventListener('online', () => { if (renderFailed && cfg && !$('#main').hidden) render(current, currentArg); });
 
@@ -2546,29 +2550,32 @@ setInterval(() => {
 // Überschrift auf der Startseite: "Filme · Kino Action", ohne Dopplung wie "Serien · Serien"
 const rowTitle = (label, title) => fold(title).includes(fold(label).slice(0, 4)) ? title : `${label} · ${title}`;
 
+let liveWarmT = 0;
 const VIEWS = {
+  // Startseite: nur Filme und Serien, Sender stehen unter „Live TV“ (deren Liste muss hier auch nicht abgewartet werden)
   async home() {
-    const res = await settle(['movie', 'series', 'live'].map(grouped));
-    if (res.every(r => r.status === 'rejected')) throw res[0].reason;
-    const [M, S, L] = res.map(r => r.status === 'fulfilled' ? r.value : { items: [], groups: [], all: [] });
+    const res = await settle(['movie', 'series'].map(grouped));
+    const [M, S] = res.map(r => r.status === 'fulfilled' ? r.value : { items: [], groups: [], all: [] });
+    if (!M.items.length && !S.items.length) {   // Anbieter ohne Filme und Serien: auf Live TV verweisen
+      const L = await grouped('live').catch(() => ({ items: [] }));
+      if (!L.items.length && res.every(r => r.status === 'rejected')) throw res[0].reason;
+      return { rows: [], empty: 'Dein Anbieter liefert keine Filme und Serien. Die Sender findest du links unter „Live TV“.' };
+    }
     const sM = sugg(M.items), sS = sugg(S.items);
     const recM = recommend('movie', sM, 30), recS = recommend('series', sS, 30);
-    const rows = [resumeRow(), top10Row('movie', sM), top10Row('series', sS),
-      { id: 'row-recent', title: 'Zuletzt gesehene Sender', items: recentChannels(L.all, 12) },
-      { title: 'Deine Sender', items: topChannels(L.all, 14) },
+    const fav = favRow(), rows = [resumeRow(), top10Row('movie', sM), top10Row('series', sS),
       { title: 'Empfohlen für dich', items: mix(recM, recS).slice(0, 40), fresh: true },
-      favRow(),
+      fav && { title: fav.title, items: fav.items.filter(it => it.kind !== 'live') },
       { title: 'Neue Filme', items: newest(sM).slice(0, 80), fresh: true }, { title: 'Neue Serien', items: newest(sS).slice(0, 80), fresh: true }];
-    if (L.groups[0]) rows.push({ title: rowTitle('Live TV', L.groups[0].title), items: L.groups[0].items });
     // Genres: was du oft schaust zuerst; Reihen, die nur Gezeigtes wiederholen, fallen weg (höchstens 6 je Art)
     const mc = homeGenres('movie', M), sc = homeGenres('series', S);
     for (let i = 0; i < 10; i++) {
       if (mc[i]) rows.push(mc[i]);
       if (sc[i]) rows.push(sc[i]);
-      if (L.groups[i + 1] && i < 3) rows.push({ title: rowTitle('Live TV', L.groups[i + 1].title), items: L.groups[i + 1].items });
     }
     checkNewEpisodes(S.items);
-    matchData(L.items, L.all).catch(() => {});
+    clearTimeout(liveWarmT);   // Sender und nächstes Spiel (Erinnerung) erst vorbereiten, wenn die Seite steht
+    liveWarmT = setTimeout(() => { grouped('live').then(L => matchData(L.items, L.all)).catch(() => {}); }, 3000);
     const n = { movie: 0, series: 0 };
     const out = curate(rows).filter(d => !d.cat || ++n[d.cat] <= 6);
     return { hero: hero(pickHero(mix(recM, recS)) || pickHero(sM, 'movie') || pickHero(sS, 'series'), true), rows: out };
@@ -4180,6 +4187,7 @@ function closePlayer() {
   stopPlayback();
   if (nowPlaying && nowPlaying.live) lastLive = nowPlaying;
   nowPlaying = null;
+  netCheck(400);   // Verbindung weg: gleich den Weg in die WLAN-Einstellungen zeigen
   $('#player').hidden = true;
   document.body.style.overflow = document.querySelector('.modal-wrap') ? 'hidden' : '';
   refreshResumeRow();
@@ -4501,15 +4509,15 @@ async function loadEpg(it) {
   if (at) epgTimer = setTimeout(() => { const n = nowPlaying; if (n && n.live && n.it === it) loadEpg(it); },
                                 Math.min(6 * 3600e3, Math.max(5000, at * 1000 - Date.now() + 2000)));
 }
-// „Zuletzt gesehen“ gleich nach dem Schauen aktualisieren (Startseite, Live TV); die Auswahl bleibt auf dem Sender
+// „Zuletzt gesehen“ bei Live TV gleich nach dem Schauen aktualisieren; die Auswahl bleibt auf dem Sender
 function refreshRecentRow() {
-  if ((current !== 'home' && current !== 'live') || !ITEMS.live || !$('#rows')) return;
+  if (current !== 'live' || !ITEMS.live || !$('#rows')) return;
   const old = $('#row-recent'), items = recentChannels(ITEMS.live, 12);
   if (!items.length) return;
   if (old) {
     const ids = Array.prototype.map.call(old.querySelectorAll('.slider .card[data-sid]'), c => c.dataset.sid).join();
     if (ids === items.map(x => String(x.id)).join()) return;
-  } else if (current !== 'live') return;     // Startseite: Platz der Reihe hängt von anderen Reihen ab
+  }
   const h = old && old.querySelector('h2');
   const r = buildRow({ id: 'row-recent', title: h && h.firstChild ? h.firstChild.textContent : 'Zuletzt gesehen', items });
   const a = document.activeElement, had = !!(old && old.contains(a)), y0 = a && a.getBoundingClientRect ? a.getBoundingClientRect().top : 0;
@@ -5007,6 +5015,60 @@ function showUpdate() {
   });
   go.focus({ preventScroll: true });
 }
+/* ---------- Kein Internet ---------- */
+// Hängt der Stick am USB des Fernsehers, startet er bei jedem Einschalten neu und das WLAN braucht eine Weile:
+// Hinweis mit direktem Weg in die WLAN-Einstellungen; ist die Verbindung da, verschwindet er und die App lädt von selbst.
+const WIFI = APP && !!window.NativePlayer.wifiSettings;
+const netDown = () => { try { return WIFI && !window.NativePlayer.online(); } catch (e) { return false; } };
+let netT = 0, netBox = null, netWait = null, netHidden = false, netGone = 0;
+function openWifi() {
+  let ok = false; try { ok = window.NativePlayer.wifiSettings(); } catch (e) {}
+  if (!ok) toast('Die WLAN-Einstellungen ließen sich nicht öffnen. Bitte über die Einstellungen des Fernsehers gehen.', true);
+}
+function netCheck(ms) {
+  clearTimeout(netT);
+  if (!WIFI) return;
+  netT = setTimeout(() => {
+    if (netBox || netHidden || !netDown()) return;
+    // läuft gerade etwas, zeigt der Player es selbst an; Startanimation und offene Tastatur abwarten
+    if (nowPlaying || document.hidden || document.body.classList.contains('kbd') || overlayBackAt && Date.now() - overlayBackAt < 1000) return netCheck(1500);
+    showNet();
+  }, ms);
+}
+function showNet() {
+  const prev = document.activeElement;
+  const wrap = el('div', 'modal-wrap upd net'), m = el('div', 'modal'), btns = el('div', 'ubtns'), st = el('div', 'nwait');
+  m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Kein Internet');
+  const go = button('btn play', 'WLAN-Einstellungen', openWifi);
+  btns.append(go, button('btn more', 'Schließen', () => { netHidden = true; closeOverlay(); }));
+  st.append(el('div', 'spinner'), el('span', null, 'Warte auf Verbindung …'));
+  m.append(el('h1', null, 'Kein Internet'),
+    el('p', 'un', 'Der Fernseher ist gerade mit keinem WLAN verbunden. Nach dem Einschalten dauert das manchmal einen Moment. Sobald die Verbindung steht, geht es hier von selbst weiter.'), st, btns);
+  wrap.append(m);
+  document.body.append(wrap);
+  document.body.style.overflow = 'hidden';
+  netBox = wrap;
+  pushOverlay(() => {
+    if (!netGone) netHidden = true;   // selbst geschlossen: erst bei der nächsten Unterbrechung wieder melden
+    netBox = null;
+    wrap.remove(); document.body.style.overflow = document.querySelector('.modal-wrap') ? 'hidden' : '';
+    if (prev && prev.isConnected && prev !== document.body && usable(prev)) prev.focus({ preventScroll: true }); else restoreFocus(prev);
+  });
+  go.focus({ preventScroll: true });
+}
+function netBack() {
+  clearTimeout(netT); netHidden = false;
+  if (netBox) { netGone = Date.now(); setTimeout(() => { netGone = 0; }, 1000); closeOverlay(); }
+  // die ersten Anfragen gehen direkt nach dem Verbinden oft noch ins Leere: kurz warten
+  const f = netWait; netWait = null;
+  if (f) setTimeout(f, 700);
+  else if (renderFailed && cfg) { failN = 0; failRetry(viewToken, 700); }
+  if (!$('#login').hidden && $('#pairBox').hidden) pairOn();   // QR-Code braucht die Adresse im WLAN
+  if (cfg) setTimeout(() => listsMaybeRefresh('resume', 10 * 60e3), 4000);
+}
+// verschwindet der Hinweis genau beim Drücken von OK, soll nicht die Kachel darunter starten
+window.addEventListener('keydown', e => { if (netGone && e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+
 window.__update = function (d) {
   const b = updBox;
   const idle = label => { if (b) { b.busy = false; b.go.textContent = label; b.later.textContent = 'Später'; b.bar.hidden = true; } };
@@ -5972,6 +6034,7 @@ if (cfg) {
     if (renderFailed && !$('#main').hidden) render(current, currentArg);   // jetzt mit Verbindung neu laden
     else { const pe = $('#rows > p.empty'); if (pe && accountProblem(info)) pe.textContent = accountProblem(info) + ' Ohne aktives Abo liefert der Anbieter keine Sender, Filme und Serien.'; }
   }).catch(e => {
+    if (netDown()) { netWait = () => startupCheck(1); return; }   // ohne WLAN: der Hinweis dazu steht schon da, weiter geht es bei Verbindung
     if (isNetErr(e) && attempt < 5) { setTimeout(() => startupCheck(attempt + 1), 3000); return; }
     toast(friendlyErr(e), true);
   });
@@ -5980,6 +6043,7 @@ if (cfg) {
   showLogin();
   splashOff();
 }
+netCheck(2500);   // nach dem Einschalten ist das WLAN oft noch nicht verbunden
 </script>
 </body>
 </html>

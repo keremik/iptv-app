@@ -21,6 +21,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -709,6 +710,13 @@ class MainActivity : AppCompatActivity() {
     n != null && (cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
   } catch (e: Exception) { true }
 
+  private fun openWifiSettings(): Boolean {
+    for (a in arrayOf(Settings.ACTION_WIFI_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)) {
+      try { startActivity(Intent(a)); return true } catch (e: Exception) {}   // nicht jedes Gerät kennt jede Seite
+    }
+    return false
+  }
+
   // Aktueller Statustext (Verbindung, „Schaust du noch?“ …). Ein Hinweis mit Ablaufzeit legt sich nur darüber
   // und stellt danach den vorherigen Status wieder her, sofern er nicht inzwischen ersetzt wurde.
   private var statusText: String? = null
@@ -746,7 +754,7 @@ class MainActivity : AppCompatActivity() {
     if (player == null || overlay.visibility != View.VISIBLE) return
     stallSince = 0
     if (!isOnline()) {
-      showStatus("Keine Internetverbindung. Die Wiedergabe startet automatisch, sobald sie zurück ist.")
+      showStatus("Keine Internetverbindung. Die Wiedergabe startet automatisch, sobald sie zurück ist.\nMit Zurück kommst du zu den WLAN-Einstellungen.")
       later(5000) { recover(err) }
       return
     }
@@ -811,7 +819,10 @@ class MainActivity : AppCompatActivity() {
     try {
       val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
       val cb = object : ConnectivityManager.NetworkCallback() {
+        // Oberfläche: Hinweis „Kein Internet“ mit Weg in die WLAN-Einstellungen bzw. von selbst weiterladen
+        override fun onLost(network: Network) { runJs("window.__player&&__player.net&&__player.net(false)") }
         override fun onAvailable(network: Network) {
+          runJs("window.__player&&__player.net&&__player.net(true)")
           main.post {
             val p = player ?: return@post
             // nur im Vordergrund (im Hintergrund ist Live absichtlich getrennt)
@@ -1084,6 +1095,9 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun updateTestBase(url: String) { updater.testBase(url) }   // wirkt nur in der Debug-Version
     @JavascriptInterface fun langs(csv: String) { main.post { applyLangs(csv) } }
     @JavascriptInterface fun isApp(): Boolean = true
+    // Verbindung da? WLAN-Einstellungen des Geräts öffnen (Zurück führt wieder in die App); false = nichts davon vorhanden
+    @JavascriptInterface fun online(): Boolean = isOnline()
+    @JavascriptInterface fun wifiSettings(): Boolean = openWifiSettings()
     // Schwaches Geraet? Dann schaltet die Oberflaeche teure Effekte ab und laedt weniger auf einmal.
     @JavascriptInterface fun lite(): Boolean {
       return try {
