@@ -309,7 +309,7 @@ class PlayerUi(ctx: Context, private val host: Host) : FrameLayout(ctx) {
       if (u.protocol != "http" && u.protocol != "https") return null
       val c = u.openConnection() as HttpURLConnection
       try {
-        c.instanceFollowRedirects = false; c.connectTimeout = 6000; c.readTimeout = 8000
+        c.instanceFollowRedirects = false; c.useCaches = true; c.connectTimeout = 6000; c.readTimeout = 8000
         c.setRequestProperty("User-Agent", MainActivity.UA)
         val code = c.responseCode
         if (code in 300..399) { u = URL(u, c.getHeaderField("Location") ?: return null); continue }

@@ -24,13 +24,15 @@
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="true"
       android:hardwareAccelerated="true">
+    <!-- configChanges: ohne „keyboard“ startete die App neu (Film weg), sobald sich eine Fernbedienung oder Handy-Fernbedienung
+         neu verbindet, die sich als Tastatur meldet; Dichte und Farbmodus ändern sich beim Umschalten des Fernsehers -->
     <activity
         android:name=".MainActivity"
         android:banner="@drawable/banner"
         android:exported="true"
         android:screenOrientation="landscape"
         android:launchMode="singleTask"
-        android:configChanges="orientation|screenSize|keyboardHidden|navigation|screenLayout|smallestScreenSize|uiMode">
+        android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|touchscreen|screenLayout|smallestScreenSize|uiMode|density|colorMode">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
