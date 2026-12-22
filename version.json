@@ -1,7 +1,7 @@
 {
-  "code": 38,
-  "name": "5.5",
-  "size": 6200539,
-  "sha256": "701f9365aa4bbeb1b6391810d34990f382102940cc1ca1c0aa3dbeffe936c6bb",
-  "notes": "• Neuer Player: Titel oben, schmale Zeitleiste, Besetzung und unten die Folgen zum Auswählen.\n• Suche mit normaler Tastatur, neue Sprachsuche, deutsche Beschreibungen.\n• Startanimation läuft flüssig, auch während die App lädt."
+  "code": 39,
+  "name": "5.6",
+  "size": 6205210,
+  "sha256": "af0c88099779b9c92a5be18899783ecd072f21e689e4b1f6fce928f037b2b297",
+  "notes": "• Filme und Serien: Schalter Deutsch oder Türkisch, Kategorien nach Sprache getrennt.\n• Galatasaray hat ein eigenes Symbol in der Leiste, mit nächstem Spiel und Sendern.\n• Oben steht immer das breite Hintergrundbild, das kleine Titelbild blitzt nicht mehr auf."
 }

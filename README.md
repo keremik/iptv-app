@@ -67,6 +67,18 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 5.6: Sprachschalter, eigene Seite für den Verein, breite Hintergrundbilder.**
+  - **Spiele des Vereins:** eigenes Symbol in der Leiste (Galatasaray: verschlungenes GS in Rot und Gelb, andere Vereine: Fußball).
+    Die Seite zeigt das nächste Spiel mit Anstoßzeit, die Sender dazu und die drei Spiele danach. Auf der Startseite steht
+    dafür keine Zeile mehr; Erinnerung vor dem Anpfiff und Ersatzsender laufen weiter. Ohne Verein gibt es kein Symbol.
+  - **Deutsch | Türkisch:** „Filme“ und „Serien“ haben oben einen Schalter und zeigen nur Titel der gewählten Sprache (Titelbild,
+    Top 10, Empfehlungen, Neuheiten und alle Kategorien). Die Wahl wird gemerkt. Er erscheint, wenn in den Einstellungen mehrere
+    Sprachen gewählt sind. Titel ohne erkennbare Sprache stehen auf beiden Seiten.
+  - **Getrennte Kategorien:** Die Sprache steht vor dem Namen („Türkisch · Komödien“). Enthält eine Kategorie des Anbieters
+    mehrere Sprachen, wird sie aufgeteilt. Das gilt auch auf der Startseite und bei der Suche nach einem Genre.
+  - **Bilder:** Info-Bereich, Startbild und Details zeigen das breite Bild des Anbieters,
+    sonst das von TMDB (TMDB-Schlüssel). Das kleine Titelbild erscheint nicht mehr vorab; nur wenn es nirgends ein breites Bild
+    gibt, füllt es vergrößert die ganze Fläche. Das Bild des nächsten Titels einer Reihe wird vorgeladen.
 - **Neu in 5.5: neuer Player, eigene Suchseite, deutsche Texte, Sprachsuche.**
   - **Player:** Titel und Folge oben links, unten „Besetzung“, schmale Zeitleiste mit Zeiten und kleine Knöpfe (von vorn,
     Untertitel, Ton). Bei Serien schauen darunter die Folgen der Staffel hervor: Runter fährt die Reihe hoch, OK startet die
