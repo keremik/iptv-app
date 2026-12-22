@@ -1,7 +1,7 @@
 {
-  "code": 36,
-  "name": "5.3",
-  "size": 6141667,
-  "sha256": "5e8cb0532ea7f69bc29bc16c06cb80e6e8752058a0607fedc291ca0705f00331",
-  "notes": "• IPFLIX aktualisiert sich jetzt selbst: Hinweis beim Start, OK drücken, fertig.\n• In den Einstellungen steht die installierte Version mit „Nach Update suchen“."
+  "code": 37,
+  "name": "5.4",
+  "size": 6159372,
+  "sha256": "c96223af9847c334c5eaa396db933fd314c2a2b219214db64117ee3d7c6e85fd",
+  "notes": "• Suche nach Genre und Thema: „türkische Komödien“, „Kriegsfilm“, „Film über Autos“.\n• Details zeigen Besetzung und Filmreihe, im Abspann kommt der nächste Teil.\n• Ton und Untertitel gelten für die ganze Serie, Untertitel mit Farbe und Hintergrund."
 }

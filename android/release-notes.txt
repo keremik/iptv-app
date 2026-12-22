@@ -1,2 +1,3 @@
-• IPFLIX aktualisiert sich jetzt selbst: Hinweis beim Start, OK drücken, fertig.
-• In den Einstellungen steht die installierte Version mit „Nach Update suchen“.
+• Suche nach Genre und Thema: „türkische Komödien“, „Kriegsfilm“, „Film über Autos“.
+• Details zeigen Besetzung und Filmreihe, im Abspann kommt der nächste Teil.
+• Ton und Untertitel gelten für die ganze Serie, Untertitel mit Farbe und Hintergrund.
