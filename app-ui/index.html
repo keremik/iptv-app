@@ -1192,15 +1192,17 @@ function norm(k, x) {
 }
 // Pornografisches kommt gar nicht erst in die App: weder Reihen noch Suche, Sender oder Vorschläge.
 // Erkannt am Namen der Kategorie, an der Kennung des Anbieters und bei Sendern am Namen („xXx – Triple X“ ist ein normaler Film).
-const ADULT_RE = /(\b(xxx|adults?|erotik|erotic|erotica|porn\w*|18\s?\+|sex|yet[iİ][sş]k[iİ]n|erwachsene?n?)(?![\wşı]))|\+\s?18\b/i, ADULT_NOT = /adult swim|erwachsen werden/i;
-const ADULT_CHAN = /\b(xxx|porn\w*|brazzers|hustler|playboy|penthouse|dorcel|redlight|private tv|vivid tv|sextv|erotik|erotic)\b/i;
-const isAdultCat = name => ADULT_RE.test(String(name || '')) && !ADULT_NOT.test(String(name || ''));
-const catsRaw = k => once('r' + k, () => listApi(CAT[k][0]).then(arr));
+const ADULT_RE = /(\b(xxx|x-rated|adult(s|es?|i|os)?|erot[iİ][ksc]\w*|porn\w*|hentai|brazzers|playboy|hustler|18\s?\+|sex(film\w*)?|yet[iİ][sş]k[iİ]n(ler\w*)?|erwachsene?n?(film\w*)?)(?![\wşı]))|\+\s?18\b/i;
+const ADULT_NOT = /adult swim|erwachsen werden|(young|jeunes?) adult\w*|(adult|yeti[sş]kin) (animation|animasyon)\w*|(animation|zeichentrick|trickfilme) für erwachsene/gi;   // harmlos: zählt nicht mit
+const ADULT_CHAN = /\b(xxx|porn\w*|brazzers|hustler|playboy|penthouse|dorcel|red ?light|private tv|vivid tv|sextv|erotik|erotic|hentai|adults? (tv|channel|only))\b|\+\s?18\b/i;
+const isAdultCat = name => ADULT_RE.test(String(name || '').replace(ADULT_NOT, ' '));
+const adultCats = {};   // je Art die ausgeblendeten Kategorien: auch für Gemerktes (Meine Liste, Weiterschauen)
+const isAdultItem = (kind, cat, name) => !!adultCats[kind] && adultCats[kind].has(String(cat)) || kind === 'live' && ADULT_CHAN.test(name || '');
+const catsRaw = k => once('r' + k, () => listApi(CAT[k][0]).then(arr).then(l => { adultCats[k] = new Set(l.filter(c => isAdultCat(c.category_name)).map(c => String(c.category_id))); return l; }));
 const getCats = k => catsRaw(k).then(l => once('c' + k, () => Promise.resolve(l.filter(c => !isAdultCat(c.category_name)))));
 const ITEMS = {};   // bereits geladene Listen (für sofortigen Zugriff ohne Warten)
 const getItems = k => once('i' + k, () => Promise.all([listApi(CAT[k][1]), catsRaw(k).catch(() => [])]).then(([a, cats]) => {
-  const ax = new Set(cats.filter(c => isAdultCat(c.category_name)).map(c => String(c.category_id)));
-  let list = arr(a).filter(x => !isPlaceholder(x.name) && !ax.has(String(x.category_id)) && +x.is_adult !== 1 && !(k === 'live' && ADULT_CHAN.test(x.name || ''))).map(x => norm(k, x));
+  let list = arr(a).filter(x => !isPlaceholder(x.name) && +x.is_adult !== 1 && !isAdultItem(k, x.category_id, x.name)).map(x => norm(k, x));
   if (k === 'live') list = dropHeaders(list, cats);
   return (ITEMS[k] = list);
 }));
@@ -2649,6 +2651,7 @@ const VIEWS = {
   movie: () => kindPage('movie'),
   series: () => kindPage('series'),
   async mylist() {
+    await settle(['live', 'movie', 'series'].map(catsRaw));   // nur für die Prüfung oben (sonst schon geladen)
     const r = resumeRow();
     return { title: 'Meine Liste', rows: r ? [r] : [], sections: [{ items: (favRow() || { items: [] }).items }],
              empty: 'Noch nichts gespeichert. In den Details eines Films oder einer Serie auf „+“ tippen.' };
@@ -2700,7 +2703,7 @@ function resumeRow() {
   // Folgen, die älter sind als die zuletzt zu Ende geschaute Folge der Serie, sind überholt (Details und „Abspielen“ übergehen sie auch)
   const sl = store.get('seriesLast', {}) || {};
   const stale = e => e.kind === 'ep' && !e.upNext && sl[e.seriesId] && sl[e.seriesId].ts > e.ts;
-  const all = Object.values(resumes()).filter(e => (e.kind !== 'movie' || e.t >= MOVIE_MIN) && !stale(e)).sort((a, b) => b.ts - a.ts);
+  const all = Object.values(resumes()).filter(e => (e.kind !== 'movie' || e.t >= MOVIE_MIN) && !stale(e) && !isAdultItem(vodKind(e), e.cat)).sort((a, b) => b.ts - a.ts);
   const series = {}, list = [];
   all.forEach(e => {                                   // je Serie nur die zuletzt geschaute Folge
     if (e.kind === 'ep') { if (series[e.seriesId]) return; series[e.seriesId] = 1; }
@@ -2733,7 +2736,7 @@ function focusResume(idx, onAction) {
   if (t) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 }
 function favRow() {
-  const f = favs().map(x => Object.assign({}, x, { name: pretty(x.name).title }));
+  const f = favs().filter(x => !isAdultItem(x.kind, x.cat, x.name)).map(x => Object.assign({}, x, { name: pretty(x.name).title }));
   return f.length ? { title: 'Meine Liste', items: f } : null;
 }
 function refreshResumeRow() {
@@ -4203,7 +4206,7 @@ function warmSearch() {
 }
 
 // Suchverlauf: gemerkt, sobald aus den Ergebnissen etwas geöffnet wird
-const recentSearches = () => store.get('searches', []) || [];
+const recentSearches = () => (store.get('searches', []) || []).filter(q => !/\b(xxx|porn|erot[iİ][ksc]|sexfilm|hentai)/i.test(q));
 function saveSearch(q) {
   q = String(q || '').trim(); if (q.length < 2) return;
   store.set('searches', [q].concat(recentSearches().filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 8));
