@@ -1855,6 +1855,8 @@ function newOnly(kind, items) {
 }
 // Vergleichsnamen und Fassungen vorab in Stücken berechnen (sonst steht der Stick bei großen Katalogen sekundenlang)
 async function warmKind(items) {
+  const sm = suggMemo.get(items);
+  if (sm && sm.langs === langs.join()) return;
   for (let i = 0; i < items.length; i++) { nkOf(items[i]); if (i % 250 === 249) await breath(); }
   await breath(); sugg(items); await breath();
 }
@@ -2344,6 +2346,7 @@ let renderFailed = false, spotWait = null;
 // über eine Sekunde); ist der Nutzer inzwischen in den Reihen, in Details oder im Player, bleibt sie ganz
 async function render(name, arg, spot, keep) {
   const token = ++viewToken, moved = current !== name;
+  breathAt = performance.now();   // schon berechnete Seiten erscheinen ohne Pause, also ohne kurz aufblitzenden Ladekreis
   renderFailed = false; spotWait = spot || null;
   if (TV && !keep) spotOff();
   const retype = name === 'search' && current === 'search';   // Suche beim Tippen: alte Treffer bis zum Austausch stehen lassen (kein Flackern)
