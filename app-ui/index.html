@@ -6044,6 +6044,8 @@ document.addEventListener('keydown', e => {
   }
   if (k === 'ContextMenu' || k === 'Menu') { e.preventDefault(); window.__menuKey(); return; }
   const dir = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }[k];
+  // Seite hoch/runter (Kanaltasten mancher Fernbedienungen), Pos1, Ende: der Browser schöbe sonst die Seite unter der Auswahl weg
+  if (TV && !typing && (/^(PageUp|PageDown|Home|End)$/.test(k) || k === ' ' && t.tagName !== 'BUTTON')) { e.preventDefault(); return; }
   if (dir) {
     // Fernseher: solange im Feld nichts getippt wurde (Tastatur zu), führen links/rechts zum Nachbarn statt den
     // unsichtbaren Textcursor zu verschieben (bei offener Bildschirmtastatur kommen die Pfeile gar nicht hier an)
