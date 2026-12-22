@@ -2985,7 +2985,7 @@ function resumeRow() {
 // Fokus nach dem Bearbeiten wieder in die Reihe setzen (Fernbedienung)
 function focusResume(idx, onAction) {
   const row = $('#row-resume');
-  if (!row) { const f = document.querySelector('#rows .row .card, #rows .card'); if (f) f.focus(); return; }
+  if (!row) { const f = document.querySelector('#rows .row .card, #rows .card'); if (f) f.focus(); else repaint(); return; }   // letzter Eintrag weg: Hinweis „Noch nichts gespeichert“
   const cards = row.querySelectorAll('.slider .card');
   const t = onAction ? row.querySelector('h2 button') : cards[Math.min(idx, cards.length - 1)];
   if (t) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
