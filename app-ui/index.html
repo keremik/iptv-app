@@ -2875,7 +2875,7 @@ const VIEWS = {
     }
     const [m, s, l] = (await settle(['movie', 'series', 'live'].map(k => grouped(k))))
       .map(r => r.status === 'fulfilled' ? r.value : { items: [], groups: [] });
-    const v = searchResults(q, [['movie', 'Filme', m], ['series', 'Serien', s], ['live', 'Live TV', l]]);
+    const v = await searchResults(q, [['movie', 'Filme', m], ['series', 'Serien', s], ['live', 'Live TV', l]]);
     return withTopic(v, q, m, s);
   },
 };
@@ -4002,19 +4002,20 @@ function searchKind(k, items, q) {
   }
   return rankHits(k, buckets);
 }
-// Damerau-Levenshtein-Abstand höchstens 1 (ein Zeichen falsch, zu viel, zu wenig oder vertauscht)
-function within1(a, b) {
-  const la = a.length, lb = b.length;
-  if (Math.abs(la - lb) > 1) return false;
-  let i = 0;
-  while (i < la && i < lb && a[i] === b[i]) i++;
-  if (i === la && i === lb) return true;
-  if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
-  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+// Suchwort passt zu einem Wort des Titels: Wortanfang genau, oder (ab 4 Buchstaben, ohne Ziffern) mit einem Tippfehler:
+// ein Zeichen falsch, zu viel, zu wenig oder zwei vertauscht. Läuft je Suche über alle Wörter des Angebots, daher ohne Teiltexte.
+function fuzzyWord(t) {
+  const n = t.length, typo = n >= 4 && !/\d/.test(t);
+  const eq = (w, a, b, len) => { for (let x = 0; x < len; x++) if (t.charCodeAt(a + x) !== w.charCodeAt(b + x)) return false; return true; };
+  return w => {
+    const l = w.length; let i = 0;
+    while (i < n && i < l && t.charCodeAt(i) === w.charCodeAt(i)) i++;
+    if (i === n) return true;
+    if (!typo || l < n - 1 || i === 0 && n < 5) return false;
+    return l >= n && (eq(w, i + 1, i + 1, n - i - 1) || i + 1 < n && t[i] === w[i + 1] && t[i + 1] === w[i] && eq(w, i + 2, i + 2, n - i - 2)) ||
+      l > n && eq(w, i, i + 1, n - i) || eq(w, i + 1, i, n - i - 1);
+  };
 }
-// Suchwort passt zu einem Wort des Titels: Wortanfang genau, oder (ab 4 Buchstaben, ohne Ziffern) mit einem Tippfehler
-const fuzzyWord = (t, w) => w.indexOf(t) === 0 || (t.length >= 4 && !/\d/.test(t) && (t[0] === w[0] || t.length >= 5) && w.length >= t.length - 1 &&
-  (within1(t, w.slice(0, t.length)) || within1(t, w.slice(0, t.length + 1)) || within1(t, w.slice(0, t.length - 1))));
 // Wörterbuch für die Tippfehler-Suche: Wort -> Einträge (einmal je Liste, beim Vorbereiten in Stücken)
 function searchVocab(k, items, max) {
   const idx = searchIndex(k, items), m = searchMemo[k];
@@ -4036,8 +4037,8 @@ function fuzzyKind(k, items, q) {
   const idx = searchMemo[k].idx, m = searchMemo[k];
   let cand = null;
   for (let j = 0; j < q.toks.length; j++) {
-    const t = q.toks[j], set = new Set();
-    m.vocab.forEach((list, w) => { if (fuzzyWord(t, w)) for (let x = 0; x < list.length; x++) if (!cand || cand.has(list[x])) set.add(list[x]); });
+    const fits = fuzzyWord(q.toks[j]), set = new Set();
+    m.vocab.forEach((list, w) => { if (fits(w)) for (let x = 0; x < list.length; x++) if (!cand || cand.has(list[x])) set.add(list[x]); });
     cand = set;
     if (!cand.size) break;
   }
@@ -4056,20 +4057,25 @@ function searchCats(q, kinds) {
   }));
   return out.slice(0, 8);
 }
-function searchResults(q, kinds) {
+async function searchResults(q, kinds) {
   const key = skey(q), qq = { key, toks: key.split(' ').filter(Boolean), sq: key.replace(/ /g, '') };
   const title = `Ergebnisse für „${q}“`;
   if (!qq.sq) return { title, empty: 'Keine Treffer.' };
-  let secs = kinds.map(([k, label, g], o) => Object.assign({ k, title: label, o, g }, searchKind(k, g.items || [], qq)));
+  let secs = [];
+  for (const [k, label, g] of kinds) {
+    do await breath(); while (!searchIndex(k, g.items || [], 1000));   // noch nicht vorbereitet: in Stücken
+    secs.push(Object.assign({ k, title: label, o: secs.length, g }, searchKind(k, g.items || [], qq)));
+  }
   const topic = parseTopic(q);
   let fuzzy = false;
   const exact = secs.reduce((n, s) => n + s.items.length, 0);
   if (qq.sq.length >= 4 && exact < 3 && !topic) {   // „türkische Komödien“ ist kein vertippter Titel
-    secs.forEach(s => {
+    for (const s of secs) {
+      do await breath(); while (!searchVocab(s.k, s.g.items || [], 1000));
       const f = fuzzyKind(s.k, s.g.items || [], qq), have = new Set(s.items);
       f.items.forEach(it => { if (!have.has(it) && s.items.length < SEARCH_MAX) { s.items.push(it); fuzzy = true; } });
       if (s.best === 99 && s.items.length) s.best = 4;
-    });
+    }
   }
   // Bereich mit dem besten Treffer zuerst ("trt 1" -> Live TV oben, "dark" -> die Serie oben)
   secs = secs.filter(s => s.items.length).sort((a, b) => a.best - b.best || a.o - b.o);
