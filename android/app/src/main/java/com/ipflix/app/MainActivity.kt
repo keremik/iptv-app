@@ -709,10 +709,14 @@ class MainActivity : AppCompatActivity() {
     while (c != null) { if (c is HttpDataSource.InvalidResponseCodeException) return c.responseCode; c = c.cause }
     return 0
   }
+  @Suppress("DEPRECATION")
   private fun isOnline(): Boolean = try {
     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val n = cm.activeNetwork
-    n != null && (cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
+    if (android.os.Build.VERSION.SDK_INT < 23) cm.activeNetworkInfo?.isConnected == true   // Android 5 kennt activeNetwork nicht
+    else {
+      val n = cm.activeNetwork
+      n != null && (cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
+    }
   } catch (e: Exception) { true }
 
   private fun openWifiSettings(): Boolean {
@@ -821,6 +825,7 @@ class MainActivity : AppCompatActivity() {
 
   // Internet wieder da: sofort weiter (nicht erst auf den nächsten Versuch warten)
   private fun watchNetwork() {
+    if (android.os.Build.VERSION.SDK_INT < 24) return   // Android 5/6 kennt den Aufruf nicht (NoSuchMethodError: Absturz beim Start)
     try {
       val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
       val cb = object : ConnectivityManager.NetworkCallback() {
