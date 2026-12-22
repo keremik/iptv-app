@@ -1835,12 +1835,14 @@ function pickHero(items, kind) {
 
 /* ---------- Meine Liste und Weiterschauen ---------- */
 const favs = () => store.get('favs', []);
+let favDirty = false;   // in den Details geändert: Reihe bzw. Seite beim Schließen nachziehen
 const isFav = it => favs().some(f => f.kind === it.kind && String(f.id) === String(it.id));
 function toggleFav(it) {
   const had = isFav(it);
   const keep = ({ kind, id, name, img, ext, backdrop, plot, year, rating, genre, cat }) => ({ kind, id, name, img, ext, backdrop, plot, year, rating, genre, cat });
   store.set('favs', had ? favs().filter(f => !(f.kind === it.kind && String(f.id) === String(it.id))) : [keep(it), ...favs()]);
   if (!had) bumpCat(it.kind, it.cat, 2, it.genre);
+  favDirty = true;
   toast(had ? 'Aus „Meine Liste“ entfernt' : 'Zu „Meine Liste“ hinzugefügt');
   return !had;
 }
@@ -2773,6 +2775,19 @@ function favRow() {
   const f = favs().filter(x => !isAdultItem(x.kind, x.cat, x.name)).map(x => Object.assign({}, x, { name: pretty(x.name).title }));
   return f.length ? { title: 'Meine Liste', items: f } : null;
 }
+// Details geschlossen: „Meine Liste“ zeigt sofort, was dort geändert wurde; die Auswahl geht auf die Kachel daneben
+function refreshFavs(prev) {
+  favDirty = false;
+  if (current === 'mylist') { render(current, currentArg, spotOf(prev)); return; }
+  const f = favRow(), items = f ? f.items.filter(it => it.kind !== 'live') : [];
+  const row = current === 'home' && $('#rows') && [].filter.call($('#rows').querySelectorAll('.row'), r => rowName(r) === 'Meine Liste')[0];
+  if (row) {
+    const near = row.nextElementSibling || row.previousElementSibling;
+    if (items.length) row.replaceWith(buildRow({ title: f.title, items })); else row.remove();
+    if (!items.length && row.contains(prev) && near) prev = near.querySelector('.card');
+  }
+  restoreFocus(prev);
+}
 function refreshResumeRow() {
   if (current !== 'home' && current !== 'mylist') return;
   const old = $('#row-resume'), def = resumeRow(), r = def && buildRow(def);
@@ -3524,7 +3539,7 @@ async function showDetails(it) {
   wrap.onclick = e => { if (e.target === wrap) closeOverlay(); };
   document.body.append(wrap);
   document.body.style.overflow = 'hidden';
-  pushOverlay(() => { wrap.remove(); document.body.style.overflow = ''; restoreFocus(prev); });
+  pushOverlay(() => { wrap.remove(); document.body.style.overflow = ''; if (favDirty && layer() === document.body) refreshFavs(prev); else restoreFocus(prev); });
   play.focus({ preventScroll: true });
 
   const sideInfo = pairs => setKids(side, ...pairs.filter(p => p[1]).map(([k, v]) => {
