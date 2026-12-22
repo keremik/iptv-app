@@ -5282,11 +5282,13 @@ function friendlyErr(e) {
 const isNetErr = e => /HTTP 5\d\d|Failed to fetch|NetworkError|Load failed|nicht erreichbar|timeout/i.test(String((e && e.message) || e || ''));
 
 // Abo abgelaufen oder gesperrt: deutlich sagen, statt dass einfach nichts läuft
+const STATUS_DE = { active: 'aktiv', expired: 'abgelaufen', banned: 'gesperrt', disabled: 'deaktiviert', trial: 'Testzugang' };
+const statusDe = s => STATUS_DE[String(s || '').toLowerCase()] || s || '–';
 function accountProblem(i) {
   if (!i) return '';
   const exp = +i.exp_date ? +i.exp_date * 1000 : 0;
   if (exp && exp < Date.now()) return `Dein Abo beim Anbieter ist am ${fmtDate(i.exp_date)} abgelaufen.`;
-  if (i.status && i.status !== 'Active') return `Dein Abo beim Anbieter ist nicht aktiv (${i.status}).`;
+  if (i.status && i.status !== 'Active') return `Dein Abo beim Anbieter ist nicht aktiv (${statusDe(i.status)}).`;
   return '';
 }
 const expDays = i => +(i && i.exp_date) ? Math.ceil((+i.exp_date * 1000 - Date.now()) / 864e5) : 0;
@@ -5396,7 +5398,7 @@ $('#avatar').onclick = e => {
   m.hidden = !m.hidden;
   if (m.hidden) return;
   $('#menuInfo').textContent = info
-    ? `Profil: ${cfg.user}\nStatus: ${info.status}\nGültig bis: ${fmtDate(info.exp_date)}\nVerbindungen: ${info.active_cons}/${info.max_connections}`
+    ? `Profil: ${cfg.user}\nStatus: ${statusDe(info.status)}\nGültig bis: ${fmtDate(info.exp_date)}\nVerbindungen: ${info.active_cons}/${info.max_connections}`
     : `Profil: ${(cfg && cfg.user) || ''}`;
   m.querySelector('button').focus();
 };
