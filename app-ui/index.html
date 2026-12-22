@@ -5417,7 +5417,7 @@ $('#avatar').onclick = e => {
   m.querySelector('button').focus();
 };
 $('#mPrefs').onclick = () => {
-  $('#menu').hidden = true;
+  $('#menu').hidden = true; $('#avatar').focus();   // sonst steht nach „Abbrechen“ die Auswahl nirgends
   if (!confirm('Gemerkte Sender und Vorlieben löschen? Die Empfehlungen beginnen dann von vorn.')) return;
   prefs = { chan: {}, cat: {}, seen: {}, last: {}, genre: {}, seenW: {}, noW: prefs.noW || {} };   // 👎 bleibt wie die Bewertungen
   savePrefs();
@@ -5598,7 +5598,7 @@ $('#syncTestBtn').onclick = () => { try { window.NativePlayer.syncTest(); } catc
 document.addEventListener('click', e => { if (!e.target.closest('#menu, #avatar')) $('#menu').hidden = true; });
 $('#mSettings').onclick = showLogin;
 $('#mRefresh').onclick = () => {
-  $('#menu').hidden = true; toast('Listen werden neu geladen.');
+  $('#menu').hidden = true; $('#avatar').focus(); toast('Listen werden neu geladen.');
   reloadLists(current, currentArg).then(() => store.set('listsTs', Date.now()));
 };
 $('#mLogout').onclick = () => {
