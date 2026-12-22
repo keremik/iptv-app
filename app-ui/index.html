@@ -3139,9 +3139,11 @@ function tmdb(path, key = tmdbKey) {
   const k = String(key || '').trim();
   const bearer = /^eyJ/.test(k);
   const url = 'https://api.themoviedb.org/3/' + path + (bearer ? '' : (path.indexOf('?') >= 0 ? '&' : '?') + 'api_key=' + encodeURIComponent(k));
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
+  // Zeitlimit bis zur letzten Zeile: reißt die Verbindung mitten in der Antwort ab, bliebe die Anfrage sonst für immer offen
+  const ctl = new AbortController(); let t = setTimeout(() => ctl.abort(), 8000);
   return fetch(url, { headers: bearer ? { Authorization: 'Bearer ' + k, accept: 'application/json' } : { accept: 'application/json' }, signal: ctl.signal })
-    .then(r => { clearTimeout(t); if (r.status === 401) throw new Error('Schlüssel ungültig'); if (!r.ok) throw new Error('TMDB ' + r.status); return r.json(); });
+    .then(r => { clearTimeout(t); if (r.status === 401) throw new Error('Schlüssel ungültig'); if (!r.ok) throw new Error('TMDB ' + r.status); t = setTimeout(() => ctl.abort(), 15e3); return r.json(); })
+    .then(d => { clearTimeout(t); return d; }, e => { clearTimeout(t); throw e; });
 }
 // Poster von TMDB, wenn der Anbieter keins liefert (nur mit Schlüssel; Ergebnis wird gemerkt)
 const posterMemo = {};
