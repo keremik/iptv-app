@@ -1265,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
     override fun uiDuration() = player?.duration?.takeIf { it > 0 } ?: 0L
     override fun uiBuffered() = player?.bufferedPosition ?: 0L
     override fun uiPlaying() = player?.playWhenReady == true
-    override fun uiSeek(ms: Long) { player?.seekTo(ms) }
+    override fun uiSeek(ms: Long) { if (canSeek()) player?.seekTo(ms) }
     override fun uiAction(id: Int) { when (id) {
       PlayerUi.RESTART -> { player?.let { it.seekTo(0); it.play() }; ui.hide() }
       PlayerUi.TEXT -> { swallowOkUp = true; showTracks(C.TRACK_TYPE_TEXT) }
@@ -1312,8 +1312,17 @@ class MainActivity : AppCompatActivity() {
   private fun focusButtons() {
     ui.focusIcons()
   }
+  // Datei ohne Suchindex bzw. Archiv ohne Längenangabe: jeder Sprung landete dort am Anfang des Films
+  private fun fixed(): Boolean {
+    val t = player?.currentTimeline ?: return false
+    if (t.isEmpty) return false
+    val w = t.getWindow(player!!.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+    return !w.isPlaceholder && !w.isSeekable
+  }
+  private fun canSeek(): Boolean { if (fixed()) { notice("Dieser Titel lässt sich beim Anbieter nicht spulen."); return false }; return true }
   private fun skip(dir: Int, sec: Int = 10) {
     val p = player ?: return
+    if (!canSeek()) return
     if (!skipActive || skipDir != dir) { skipSum = 0; skipFromMs = p.currentPosition }
     skipActive = true; skipDir = dir
     val dur = if (p.duration > 0) p.duration else Long.MAX_VALUE
@@ -1476,7 +1485,7 @@ class MainActivity : AppCompatActivity() {
     override fun run() {
       if (overlay.visibility != View.VISIBLE) return
       val p = player
-      if (p != null && !isLive && introE > 0 && !introDismissed) {
+      if (p != null && !isLive && introE > 0 && !introDismissed && !fixed()) {
         val pos = p.currentPosition
         introView.visibility = if (pos in (introS - 3000)..(introE - 4000) && nextView.visibility != View.VISIBLE) View.VISIBLE else View.GONE
       } else if (introView.visibility == View.VISIBLE) introView.visibility = View.GONE
