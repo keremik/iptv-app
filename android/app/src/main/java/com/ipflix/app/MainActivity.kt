@@ -1108,7 +1108,11 @@ class MainActivity : AppCompatActivity() {
     @JavascriptInterface fun isApp(): Boolean = true
     // Verbindung da? WLAN-Einstellungen des Geräts öffnen (Zurück führt wieder in die App); false = nichts davon vorhanden
     @JavascriptInterface fun online(): Boolean = isOnline()
-    @JavascriptInterface fun wifiSettings(): Boolean = openWifiSettings()
+    @JavascriptInterface fun wifiSettings(): Boolean {
+      val t = java.util.concurrent.FutureTask { openWifiSettings() }   // Seiten öffnet nur der Haupt-Thread
+      main.post(t)
+      return try { t.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { true }
+    }
     // Schwaches Geraet? Dann schaltet die Oberflaeche teure Effekte ab und laedt weniger auf einmal.
     @JavascriptInterface fun lite(): Boolean {
       return try {
