@@ -1088,7 +1088,7 @@ async function writeList(action, d, sig) {
       for (const k of cols) {   // eine Spalte je Schritt, damit die Bedienung flüssig bleibt
         const a = d.map(k === 'backdrop_path' ? x => first(x[k]) : x => x[k]);
         if (a.some(v => v != null)) parts.push((parts.length > 1 ? ',' : '') + JSON.stringify(k) + ':' + JSON.stringify(a));
-        await wait(0);
+        if (d.length > 5000) await wait(0);
       }
       parts.push('}}');
     } else parts.push(JSON.stringify(d));
@@ -1097,10 +1097,10 @@ async function writeList(action, d, sig) {
     await c.put(key, new Response(new Blob(parts), { headers: { 'content-type': 'application/json', 'x-sig': sig, 'x-seen': seen } }));
   } catch (e) {}
 }
-// frisch geladene Liste speichern; große erst, wenn die Seite steht
+// frisch geladene Liste speichern: kleine sofort am Stück (der Stick kann jederzeit neu starten), große erst, wenn die Seite steht
 function keepList(action, d, buf) {
   const gen = listGen, of = listKey('');
-  wait(d.length > 5000 ? 1500 : 0).then(() => bufSig(buf)).then(sig => { if (gen === listGen && cfg && listKey('') === of) return writeList(action, d, sig); }).catch(() => {});
+  (d.length > 5000 ? wait(1500) : Promise.resolve()).then(() => bufSig(buf)).then(sig => { if (gen === listGen && cfg && listKey('') === of) return writeList(action, d, sig); }).catch(() => {});
 }
 const listSig = d => { if (!Array.isArray(d)) return ''; const t = JSON.stringify([d[0] || 0, d[d.length - 1] || 0]); let h = 0; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 2654435761) ^ h >>> 15; return d.length + ':' + (h >>> 0).toString(36); };
 const freshNow = new Set();             // in dieser Sitzung schon frisch vom Anbieter geholt (Start: nicht doppelt laden)
