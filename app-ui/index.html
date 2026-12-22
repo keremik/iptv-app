@@ -2567,6 +2567,9 @@ function matchBox(live, all) {
     if (later.length) h.append(el('span', 'mmeta mnext', 'Danach: ' + later.join(' · ')));
     row.classList.add('match');
     setKids(box, row);
+    // kommt der Kasten erst nach, schiebt er alles nach unten: die Auswahl wieder unter den Info-Bereich holen
+    const a = document.activeElement;
+    if (TV && box.isConnected && layer() === document.body && a.closest('#rows .slider') && !box.contains(a)) alignRow(a, 'auto');
     matchTick(box, m, badge, when, () => matchBox(live, all));
   }).catch(() => {});
   return box;
