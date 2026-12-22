@@ -1167,8 +1167,7 @@ async function refreshLists(reason) {
     // neue Inhalte: Startseite gleich neu aufbauen, wenn der Nutzer gerade nichts offen hat
     if (changed && (current === 'home' || current === 'live' || current === 'movie' || current === 'series') && !overlays.length &&
         (!nowPlaying || APP && $('#player').hidden && !document.querySelector('.modal-wrap')) && window.scrollY < 50 && reason !== 'manual') {
-      const a = document.activeElement;
-      if (!a || a === document.body || a.classList.contains('play')) repaint();
+      if (resting(document.activeElement)) repaint();
     }
   } finally { listRefreshing = false; }
 }
@@ -1682,7 +1681,7 @@ async function genreRedraw(kind) {
   await wait(0);
   if ((current === kind || current === 'home') && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset < 50) {
     const a = document.activeElement;
-    if (!a || a === document.body || inNav(a) || a.classList.contains('play')) await repaint();
+    if (resting(a) || inNav(a)) await repaint();
   }
 }
 const genreSame = key => { if (key !== genreKey()) throw new Error('Konto gewechselt'); };
@@ -2010,8 +2009,10 @@ const newest = items => { let r = newestMemo.get(items); if (!r) { r = [...items
 let heroNow = null, heroKeep = null, heroFor = 0;
 function repaint() {
   heroKeep = heroNow; heroFor = viewToken + 1;
-  return render(current, currentArg);
+  return render(current, currentArg, spotWait, true);
 }
+// Der Nutzer steht auf „Abspielen“, einem reinen Hinweistext oder nirgends: Seite darf im Hintergrund ausgetauscht werden
+const resting = a => !a || a === document.body || a.classList.contains('play') || a.classList.contains('empty');
 // Titelbild: einer der neuesten Titel mit Bild; mit kind nur Ungesehenes, nichts Abgelehntes und nichts schlecht Bewertetes
 function pickHero(items, kind) {
   const old = heroKeep && heroFor === viewToken && (ITEMS[heroKeep.kind] || []).filter(x => x.id === heroKeep.id)[0];
@@ -2338,11 +2339,13 @@ function closeOverlay() {
   return true;
 }
 
-let renderFailed = false;
-async function render(name, arg, spot) {
+let renderFailed = false, spotWait = null;
+// keep: im Hintergrund neu zeichnen. Die alte Seite bleibt stehen, bis die neue fertig ist (große Kataloge brauchen auf dem Stick
+// über eine Sekunde); ist der Nutzer inzwischen in den Reihen, in Details oder im Player, bleibt sie ganz
+async function render(name, arg, spot, keep) {
   const token = ++viewToken, moved = current !== name;
-  renderFailed = false;
-  if (TV) spotOff();
+  renderFailed = false; spotWait = spot || null;
+  if (TV && !keep) spotOff();
   const retype = name === 'search' && current === 'search';   // Suche beim Tippen: alte Treffer bis zum Austausch stehen lassen (kein Flackern)
   current = name; currentArg = arg;
   if (name !== 'search') { $('#q').value = ''; $('.searchbox').classList.remove('open'); $('#q').tabIndex = -1; }
@@ -2353,12 +2356,18 @@ async function render(name, arg, spot) {
   if (TV && moved) { const a = document.activeElement, on = $('.links button.on'); if (on && a && a !== on && a.parentNode === on.parentNode) on.focus({ preventScroll: true }); }
   showApp();
   const main = $('#main');
-  if (!retype) { main.className = 'plain'; setKids(main, el('div', 'spinner')); }
-  if (name !== 'search' || panelOn()) window.scrollTo(0, 0);
+  const stay = keep && !!$('#rows');   // steht nur ein Ladekreis oder die Fehlerseite da: in jedem Fall ersetzen
+  if (!retype && !keep) { main.className = 'plain'; setKids(main, el('div', 'spinner')); }
+  if (!keep && (name !== 'search' || panelOn())) window.scrollTo(0, 0);
   try {
     const v = await VIEWS[name](arg);
     if (token !== viewToken) return;
-    failN = 0;
+    if (stay) {
+      const a = document.activeElement;
+      if (layer() !== document.body || main.hidden || !$('#player').hidden || window.pageYOffset > 50 || !resting(a) && !inNav(a)) return;
+    }
+    if (keep) { if (TV) spotOff(); window.scrollTo(0, 0); }
+    failN = 0; spotWait = null;
     main.className = v.hero ? '' : 'plain'; heroNow = v.hero ? v.hero._it : null;
     setKids(main);
     if (v.hero) main.append(v.hero);
@@ -2393,7 +2402,7 @@ async function render(name, arg, spot) {
       else if (!first && !v.own && railOn()) railTarget().focus({ preventScroll: true });   // leere Seite: Auswahl in die Leiste, sonst wirken die Pfeile nicht
     }
   } catch (e) {
-    if (token !== viewToken) return;
+    if (token !== viewToken || stay) return;
     main.className = 'plain';
     const net = isNetErr(e);
     // Wartungsseite des Anbieters (HTML statt Daten): ebenfalls im Hintergrund weiter versuchen
@@ -3237,8 +3246,7 @@ async function refreshTop10() {
     store.set('top10Fail', 0);
     // Startseite wurde ohne die Liste gebaut: jetzt neu zeichnen, wenn der Nutzer gerade nichts Offenes hat
     if (current === 'home' && !overlays.length && $('#player').hidden && !$('#main').hidden && !document.querySelector('.modal-wrap') && window.scrollY < 50) {
-      const a = document.activeElement, idle = !a || a === document.body || a.classList.contains('play');
-      if (idle) repaint();
+      if (resting(document.activeElement)) repaint();
     }
   } catch (e) { store.set('top10Fail', Date.now()); } finally { top10Busy = false; }
 }
