@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- laufende Linie unter dem Schriftzug, solange die Startseite lädt -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+  <aapt:attr name="android:drawable">
+    <vector android:width="180dp" android:height="4dp" android:viewportWidth="180" android:viewportHeight="4">
+      <path android:pathData="M2,2 H178" android:strokeColor="#33FFFFFF" android:strokeWidth="3" android:strokeLineCap="round"/>
+      <path android:name="run" android:pathData="M2,2 H178" android:strokeColor="#FFE50914" android:strokeWidth="3" android:strokeLineCap="round" android:trimPathStart="0" android:trimPathEnd="0"/>
+    </vector>
+  </aapt:attr>
+  <target android:name="run"><aapt:attr name="android:animation"><set>
+    <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:duration="1200" android:repeatCount="infinite" android:interpolator="@android:interpolator/decelerate_cubic"/>
+    <objectAnimator android:propertyName="trimPathStart" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:duration="1200" android:repeatCount="infinite" android:interpolator="@android:interpolator/accelerate_cubic"/>
+  </set></aapt:attr></target>
+</animated-vector>
