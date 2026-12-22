@@ -2196,7 +2196,7 @@ async function render(name, arg, spot) {
     // (auch wenn die Auswahl verloren ging: Einstellungen geschlossen, Seite neu aufgebaut)
     const a = document.activeElement, back = spot && layer() === document.body && !panelOn() && (!inNav(a) || a === $('.links button.on')) ? findSpot(spot) : null;
     if (back) restoreFocus(back);
-    else if (!a || a === document.body || a === $('#brand') || !a.isConnected || a.closest('[hidden]')) {
+    else if (!a || a === document.body || a === $('#brand') || !a.isConnected || !a.getClientRects().length) {   // auch Taste der Suche, die gerade verschwunden ist
       const first = panelOn() ? panelKey() : main.querySelector('.hero .btn.play, #rows .card');
       if (first && (name === 'home' || TV)) first.focus();
       else if (!first && !v.own && railOn()) railTarget().focus({ preventScroll: true });   // leere Seite: Auswahl in die Leiste, sonst wirken die Pfeile nicht
