@@ -2880,6 +2880,8 @@ const VIEWS = {
     liveWarmT = setTimeout(() => { grouped('live').then(L => matchData(L.items, L.all)).catch(() => {}); }, 3000);
     const n = { movie: 0, series: 0 };
     const out = curate(rows).filter(d => !d.cat || ++n[d.cat] <= 6);
+    // sehr kleines Angebot: keine Reihe kommt auf ihre Mindestzahl, dann einfach alles zeigen
+    if (out.filter(d => d.cat || d.fresh).length < 2) [['Alle Filme', sM], ['Alle Serien', sS]].forEach(([title, items]) => { if (items.length) out.push({ title, items }); });
     return { hero: hero(pickHero(mix(recM, recS)) || pickHero(nM, 'movie') || pickHero(nS, 'series') || pickHero(sM, 'movie') || pickHero(sS, 'series'), true), rows: out };
   },
   async live() {
