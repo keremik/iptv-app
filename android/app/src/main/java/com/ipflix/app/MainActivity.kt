@@ -89,7 +89,7 @@ class MainActivity : AppCompatActivity() {
   private lateinit var trackList: android.widget.ListView
   private var trackActions = listOf<() -> Unit>()
   // nächste Folge: Hinweis mit Countdown in den letzten Sekunden
-  private var nextLabel = ""
+  private var nextLabel = ""; private var nextHead = "Nächste Folge"
   private lateinit var nextView: TextView
   private lateinit var nextFill: android.graphics.drawable.ClipDrawable
   private var nextDismissed = false
@@ -126,6 +126,66 @@ class MainActivity : AppCompatActivity() {
   private var subScale = 1f
   private fun applySubSize() {
     try { playerView.subtitleView?.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subScale) } catch (e: Exception) {}
+  }
+  // Aussehen der Untertitel (Einstellungen): Farbe und Hintergrund; beides leer = Vorgabe des Fernsehers
+  private var subColor = ""; private var subBack = ""
+  private fun applySubStyle() {
+    val v = try { playerView.subtitleView } catch (e: Exception) { null } ?: return
+    if (subColor.isEmpty() && subBack.isEmpty()) { v.setApplyEmbeddedStyles(true); v.setUserDefaultStyle(); applySubSize(); return }
+    val std = androidx.media3.ui.CaptionStyleCompat.DEFAULT
+    val fg = try { if (subColor.isEmpty()) std.foregroundColor else Color.parseColor(subColor) } catch (e: Exception) { std.foregroundColor }
+    val bg = when (subBack) { "outline", "shadow" -> Color.TRANSPARENT; "box" -> 0x99000000.toInt(); else -> Color.BLACK }
+    val edge = when (subBack) { "outline" -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE; "shadow" -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW; else -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE }
+    v.setApplyEmbeddedStyles(false)   // sonst gewinnt die Farbe aus der Datei
+    v.setStyle(androidx.media3.ui.CaptionStyleCompat(fg, bg, Color.TRANSPARENT, edge, Color.BLACK, null))
+    applySubSize()
+  }
+  // Gemerkte Ton- und Untertitelwahl der Serie (null = keine). Wird gesetzt, sobald die Spuren der Folge bekannt sind.
+  private class Want(val lang: String?, val label: String?, val ch: Int, val idx: Int, val off: Boolean)
+  private var wantAudio: Want? = null; private var wantText: Want? = null
+  private fun parseWant(o: org.json.JSONObject?): Want? = if (o == null) null else Want(
+    if (o.isNull("l")) null else o.optString("l").ifEmpty { null }, if (o.isNull("n")) null else o.optString("n").ifEmpty { null },
+    o.optInt("c", 0), o.optInt("i", -1), o.optBoolean("off", false))
+  private fun applyWants() {
+    wantAudio?.let { if (applyWant(C.TRACK_TYPE_AUDIO, it)) wantAudio = null }
+    wantText?.let { if (applyWant(C.TRACK_TYPE_TEXT, it)) wantText = null }
+  }
+  // true = erledigt (auch wenn diese Folge keine passende Spur hat), false = Spuren noch nicht bekannt
+  private fun applyWant(type: Int, w: Want): Boolean {
+    val p = player ?: return true
+    if (p.currentTracks.groups.isEmpty()) return false
+    if (w.off) {
+      p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type, true).build()
+      return true
+    }
+    var best: androidx.media3.common.TrackSelectionOverride? = null; var bestScore = 0; var n = 0
+    for (g in p.currentTracks.groups) {
+      if (g.type != type) continue
+      for (i in 0 until g.length) {
+        if (!g.isTrackSupported(i)) continue
+        val f = g.getTrackFormat(i); val at = n++
+        val sameLabel = !w.label.isNullOrEmpty() && w.label == f.label
+        // gleiche Sprache ist Bedingung; ohne Sprachangabe entscheidet der Name, sonst der Platz in der Liste
+        val score = when {
+          !w.lang.isNullOrEmpty() && w.lang != "und" -> if (w.lang == f.language) 10 else 0
+          sameLabel -> 10
+          w.label.isNullOrEmpty() && f.label.isNullOrEmpty() && (f.language.isNullOrEmpty() || f.language == "und") && at == w.idx -> 10
+          else -> 0
+        }
+        if (score == 0) continue
+        val s = score + (if (sameLabel) 4 else 0) + (if (w.ch > 0 && w.ch == f.channelCount) 2 else 0) + (if (at == w.idx) 1 else 0)
+        if (s > bestScore) { bestScore = s; best = androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i) }
+      }
+    }
+    best?.let { p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, false).setOverrideForType(it).build() }
+    return true
+  }
+  // Auswahl im Player: der Oberfläche melden, sie merkt sie je Serie
+  private fun tellTrack(type: Int, f: androidx.media3.common.Format?, idx: Int) {
+    if (isLive) return
+    val o = org.json.JSONObject()
+    if (f == null) o.put("off", true) else o.put("l", f.language ?: "").put("n", f.label ?: "").put("c", maxOf(0, f.channelCount)).put("i", idx)
+    runJs("window.__player&&__player.track&&__player.track('${if (type == C.TRACK_TYPE_TEXT) "t" else "a"}',$o,$shownSeq)")
   }
   private var syncTest = false
   // "Schaust du noch?": nach langer Zeit ohne Tastendruck nachfragen (spart Daten und die Anbieter-Verbindung)
@@ -849,6 +909,7 @@ class MainActivity : AppCompatActivity() {
   }
 
   private val playerListener = object : Player.Listener {
+    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { applyWants() }
     override fun onPlayerError(error: PlaybackException) {
       val p = player
       // Live zu lange pausiert ("hinter dem Live-Fenster"): einfach wieder am aktuellen Live-Punkt einsteigen
@@ -1014,6 +1075,13 @@ class MainActivity : AppCompatActivity() {
     // Untertitel-Größe (1 = normal)
     @JavascriptInterface fun subSize(f: Float) { main.post { subScale = f.coerceIn(0.5f, 2.5f); applySubSize() } }
     // nur zum Testen (Debug-Version): "Schaust du noch?" schneller auslösen
+    @JavascriptInterface fun subStyle(color: String, back: String) { main.post { subColor = color; subBack = back; applySubStyle() } }
+    // gemerkte Ton-/Untertitelwahl der Serie: {"a":{…},"t":{…}}, direkt nach play()
+    @JavascriptInterface fun tracks(json: String) {
+      main.post {
+        try { val o = org.json.JSONObject(json); wantAudio = parseWant(o.optJSONObject("a")); wantText = parseWant(o.optJSONObject("t")); applyWants() } catch (e: Exception) {}
+      }
+    }
     @JavascriptInterface fun stillAfter(ms: Long) {
       if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) main.post { stillAfterMs = ms.coerceAtLeast(5_000L) }
     }
@@ -1048,7 +1116,8 @@ class MainActivity : AppCompatActivity() {
       main.post { chanItems = items; chanIdx = maxOf(0, idx); prevName = prev; chanHasPrev = prev.isNotEmpty() }
     }
     @JavascriptInterface fun notice(text: String) { main.post { if (overlay.visibility == View.VISIBLE) notice(text, 5000) } }
-    @JavascriptInterface fun next(label: String) { main.post { nextLabel = label } }
+    @JavascriptInterface fun next(label: String) { main.post { nextHead = "Nächste Folge"; nextLabel = label } }
+    @JavascriptInterface fun nextPart(label: String) { main.post { nextHead = "Nächster Teil"; nextLabel = label } }
     // gelerntes Intro dieser Serie (Sekunden): Knopf "Intro überspringen" in diesem Bereich
     @JavascriptInterface fun intro(startSec: Int, endSec: Int) { main.post { if (endSec > startSec) { introS = startSec * 1000L; introE = endSec * 1000L } } }
     @JavascriptInterface fun voice(lang: String) { main.post { startVoice(lang) } }
@@ -1066,7 +1135,8 @@ class MainActivity : AppCompatActivity() {
     lastInputAt = SystemClock.uptimeMillis(); stillAsk = false
     main.removeCallbacks(stillTick); main.postDelayed(stillTick, 30_000)
     main.removeCallbacks(bgRelease); bgStopped = false
-    applySubSize()
+    applySubStyle()
+    wantAudio = null; wantText = null
     reportQuality(true)
     endSyncTest()
     p.setPlaybackSpeed(1f)
@@ -1101,7 +1171,7 @@ class MainActivity : AppCompatActivity() {
     main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000)
     hideChannels(); hideTracks(); nextLabel = ""; nextView.visibility = View.GONE; nextDismissed = false
     introS = 0; introE = 0; introDismissed = false; introView.visibility = View.GONE; skipFromMs = -1
-    // jeder neue Titel startet ohne Untertitel (nur erzwungene); eine Auswahl gilt nur für den laufenden Titel
+    // jeder neue Titel startet ohne Untertitel (nur erzwungene); bei Serien stellt tracks() die gemerkte Auswahl wieder her
     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
       .clearOverridesOfType(C.TRACK_TYPE_TEXT).clearOverridesOfType(C.TRACK_TYPE_AUDIO)
       .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
@@ -1223,14 +1293,15 @@ class MainActivity : AppCompatActivity() {
       rows += "Aus"; acts += {
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
           .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        wantText = null; tellTrack(type, null, -1)
       }
     }
-    var anySelected = false
+    var anySelected = false; var count = 0
     for (g in p.currentTracks.groups) {
       if (g.type != type) continue
       for (i in 0 until g.length) {
         if (!g.isTrackSupported(i)) continue
-        val f = g.getTrackFormat(i)
+        val f = g.getTrackFormat(i); val at = count++
         var label = langName(f.language)
         if (!f.label.isNullOrEmpty() && f.label != f.language) label += " · " + f.label
         if (type == C.TRACK_TYPE_AUDIO && f.channelCount > 0) label += when (f.channelCount) { 1 -> " · Mono"; 2 -> " · Stereo"; 6 -> " · 5.1"; 8 -> " · 7.1"; else -> " · ${f.channelCount} Kanäle" }
@@ -1243,6 +1314,8 @@ class MainActivity : AppCompatActivity() {
           p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(type, false)
             .setOverrideForType(androidx.media3.common.TrackSelectionOverride(mg, idx)).build()
+          if (type == C.TRACK_TYPE_AUDIO) wantAudio = null else wantText = null
+          tellTrack(type, f, at)
         }
       }
     }
@@ -1303,7 +1376,7 @@ class MainActivity : AppCompatActivity() {
         val win = (p.duration / 1000 * 35 / 1000).coerceIn(45L, 100L)
         // im Abspann (letzte 40 s): Knopf mit Countdown. OK startet die nächste Folge, sonst endet die Folge normal.
         if (left in 0..win && !nextDismissed && p.playbackState != Player.STATE_ENDED && p.duration > 3 * 60_000) {
-          val head = "▶  Nächste Folge  ·  $left s"
+          val head = "▶  $nextHead  ·  $left s"
           val sp = android.text.SpannableString(head + "\n" + nextLabel)
           sp.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, head.length, 0)
           sp.setSpan(android.text.style.RelativeSizeSpan(0.75f), head.length + 1, sp.length, 0)

@@ -67,11 +67,16 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
-- **Kommt mit der nächsten Version: Suche nach Sprache, Genre und Thema.** „Türkische Komödien“, „Kriegsfilm“ oder „ich möchte einen
-  Film gucken, wo es um Autos geht“, getippt oder gesprochen. Die Titelsuche bleibt, wie sie ist; passt ein Wort zu
-  beidem („Krieg“), stehen die Titel zuerst und das Thema gibt es als Knopf. Serien erkennt die App am Genre des Anbieters,
-  Filme mit TMDB-Schlüssel (Genre, Schlagwörter, Ursprungssprache), sonst nur über den Namen der Kategorie.
-  In der Seitenleiste steht „IPFLIX“ immer ausgeschrieben.
+- **Neu in 5.4: Suche nach Genre und Thema, Besetzung, Filmreihen, Ton und Untertitel je Serie.**
+  - **Suche versteht Beschreibungen:** „Türkische Komödien“, „Kriegsfilm“ oder „ich möchte einen Film gucken, wo es um Autos
+    geht“, getippt oder gesprochen. Die Titelsuche bleibt, wie sie ist; passt ein Wort zu beidem („Krieg“), stehen die Titel
+    zuerst und das Thema gibt es als Knopf. Serien erkennt die App am Genre des Anbieters, Filme mit TMDB-Schlüssel (Genre,
+    Schlagwörter, Ursprungssprache), sonst nur über den Namen der Kategorie.
+  - **Besetzung und Regie** stehen mit Foto in den Details; OK zeigt alle Titel dieser Person beim eigenen Anbieter (TMDB-Schlüssel).
+  - **Filmreihen:** alle Teile, die der Anbieter hat, in richtiger Reihenfolge; im Abspann der Knopf „Nächster Teil“ (TMDB-Schlüssel).
+  - **Tonspur und Untertitel** gelten für die ganze Serie statt nur für eine Folge. Bei Filmen gilt die Wahl nur für den Film.
+  - **Untertitel-Aussehen:** Farbe und Hintergrund mit Vorschau in den Einstellungen.
+  - In der Seitenleiste steht „IPFLIX“ immer ausgeschrieben.
 - **Neu in 5.3: Update aus der App heraus.** IPFLIX schaut beim Start (höchstens alle 6 Stunden), ob es eine neue Version
   gibt, und zeigt „Update verfügbar“, aber nie während der Wiedergabe. OK lädt und prüft die Datei (Prüfsumme, Paket,
   Signaturschlüssel) und öffnet den Android-Installer; Anmeldung, Verlauf und Meine Liste bleiben. „Später“ blendet den
@@ -157,5 +162,7 @@ android/make-version.sh tv.apk version.json
   schließt sich von der Android-Cloud-Sicherung aus.
 - Für die Update-Suche ruft die App `version.json` und `tv.apk` bei GitHub ab (`keremik.github.io`, ersatzweise
   `raw.githubusercontent.com`); dabei werden keine Zugangsdaten oder Verläufe übertragen.
+- Mit TMDB-Schlüssel fragt die App bei `api.themoviedb.org` nach Titeln, Personen und Genres (Top 10, Poster, Besetzung,
+  Filmreihen, Genre-Suche). Dabei gehen Filmtitel und Suchthemen an TMDB, keine Zugangsdaten und kein Verlauf.
 - Alle Anzeigetexte des Anbieters werden als Text gesetzt, nie als HTML ausgeführt; die Oberfläche hat eine
   Content-Security-Policy.

@@ -180,6 +180,21 @@
   .modal .more-like { padding: 0 var(--pad) 24px; }
   .modal .more-like h3 { margin: 8px 0 12px; font-size: 20px; }
   .modal .more-like .slider { padding-left: 0; }
+  .modal .more-like .dnote { margin-left: 14px; font-size: 14px; font-weight: 400; color: var(--muted); }
+  /* Besetzung: runde Fotos mit Name und Rolle */
+  .person { flex: none; width: 112px; margin-right: 14px; text-align: center; cursor: pointer; border-radius: 8px; padding: 8px 4px; box-sizing: border-box; }
+  .person .ph { position: relative; width: 84px; height: 84px; margin: 0 auto 8px; border-radius: 50%; overflow: hidden; background: #333; color: #aaa; font-size: 26px; line-height: 84px; }
+  .person .ph img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+  .person b, .person span { display: block; font-size: 13px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .person span { color: var(--muted); margin-top: 2px; }
+  .parts .card.self { opacity: .65; }
+  .personpage .more-like { padding-top: 44px; }
+  .personpage .grid { padding-left: 0; padding-right: 0; margin-left: 0; margin-right: 0; }
+  #subGroup .chips + .hint, #subStyleBox .hint { margin-top: 14px; }
+  .personpage .empty { padding: 0; margin: 0 0 18px; text-align: left; }
+  /* Vorschau der Untertitel in den Einstellungen */
+  #subPrev { height: 96px; margin: 0 0 14px; border-radius: 6px; background: linear-gradient(120deg, #27546b, #b98a4a 55%, #e9dcc0); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; box-sizing: border-box; max-width: 560px; }
+  #subPrev span { padding: 1px 8px; line-height: 1.25; }
   .recent { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 24px; }
   .no-gap .recent > * { margin: 0 10px 10px 0; }
   .search-cats { margin-top: -10px; }
@@ -607,9 +622,9 @@
       <div class="chips"><button type="button" class="chip" id="updBtn">Nach Update suchen</button></div>
     </div>
     <div class="sgroup" id="tmdbGroup">
-      <h3>Top 10, Genre-Suche und fehlende Poster (TMDB)</h3>
+      <h3>Filmdatenbank TMDB: Top 10, Suche nach Genre, Besetzung</h3>
       <p class="hint">Mit einem kostenlosen Schlüssel der Filmdatenbank TMDB zeigt die Startseite „Top 10 der letzten Woche“, die Suche findet
-        Filme nach Genre und Thema („türkische Komödien“, „Film über Autos“), und Titel ohne Bild bekommen ihr Poster. So bekommst du ihn: themoviedb.org → Konto anlegen → Einstellungen → API → Schlüssel anfordern
+        Filme nach Genre und Thema („türkische Komödien“, „Film über Autos“), die Details zeigen Besetzung und Filmreihe, und Titel ohne Bild bekommen ihr Poster. So bekommst du ihn: themoviedb.org → Konto anlegen → Einstellungen → API → Schlüssel anfordern
         (Developer, privater Zweck) → den „API-Schlüssel“ (32 Zeichen) hier eintragen.</p>
       <div class="teamrow"><input id="tmdbIn" placeholder="API-Schlüssel (32 Zeichen)" autocomplete="off" spellcheck="false"><button type="button" class="btn more" id="tmdbCheck">Prüfen</button></div>
       <p id="tmdbRes" class="hint"></p>
@@ -621,9 +636,17 @@
       <div class="chips" id="probeChips"></div>
     </div>
     <div class="sgroup" id="subGroup">
-      <h3>Untertitel-Größe</h3>
-      <p class="hint">Wie groß Untertitel im Player erscheinen.</p>
+      <h3>Untertitel</h3>
+      <p class="hint">So erscheinen Untertitel im Player. Manche Filme bringen Untertitel als Bild mit, dort lässt sich nichts ändern.</p>
+      <div id="subPrev" aria-hidden="true"><span>So sehen Untertitel aus.</span></div>
+      <p class="hint">Größe</p>
       <div class="chips" id="subChips"></div>
+      <div id="subStyleBox">
+        <p class="hint">Farbe</p>
+        <div class="chips" id="subColorChips"></div>
+        <p class="hint">Hintergrund</p>
+        <div class="chips" id="subBackChips"></div>
+      </div>
     </div>
     <div class="sgroup" id="syncGroup">
       <h3>Ton-Versatz</h3>
@@ -730,11 +753,14 @@ window.__player = {
   // nächste Folge sofort (OK beim Countdown)
   // „Nächste Folge“ im Abspann gedrückt: aktuelle Folge gilt als gesehen
   next: function () {
-    const np = nowPlaying; if (!np || !np.next) return;
+    const np = nowPlaying; if (!np || !(np.next || np.nextMovie)) return;
     np.done = true; const r = resumes(); delete r[np.e.key]; store.set('resume', r); markEpisodeDone(np.e);
+    if (np.nextMovie) return playMovie(np.nextMovie);
     playEpisode(np.next.series, np.next.ep, np.next.s);
   },
   voice: function (text) { voiceResult(text); },
+  // Tonspur ('a') oder Untertitel ('t') im Player gewählt
+  track: function (type, w, seq) { if (seq !== undefined && nativePlays >= 0 && +seq !== nativePlays) return; learnTrack(nowPlaying, type, w); },
 };
 // Hinweis während der Wiedergabe: im nativen Player einblenden (Oberfläche ist dann verdeckt)
 function pnote(msg) {
@@ -822,6 +848,12 @@ const SUB_OPTS = [['0.8', 'Klein'], ['1', 'Normal'], ['1.3', 'Groß'], ['1.6', '
 let subSize = String(store.get('subSize', '1'));
 function applySubSize() { if (APP && window.NativePlayer.subSize) { try { window.NativePlayer.subSize(+subSize || 1); } catch (e) {} } }
 applySubSize();
+// Untertitel-Aussehen: Farbe und Hintergrund ('' = wie bisher, also Vorgabe des Fernsehers)
+const SUB_COLORS = [['', 'Standard'], ['#FFFFFF', 'Weiß'], ['#FFE14D', 'Gelb'], ['#7DE0FF', 'Hellblau'], ['#B8B8B8', 'Grau']];
+const SUB_BACKS = [['', 'Standard'], ['outline', 'Umriss'], ['shadow', 'Schatten'], ['box', 'Dunkler Kasten'], ['black', 'Schwarzer Kasten']];
+let subColor = String(store.get('subColor', '')), subBack = String(store.get('subBack', ''));
+function applySubStyle() { if (APP && window.NativePlayer.subStyle) { try { window.NativePlayer.subStyle(subColor, subBack); } catch (e) {} } }
+applySubStyle();
 // Ton-Versatz in ms (positiv = Ton später)
 let avOffset = +store.get('avOffset', 0) || 0;
 const avText = ms => ms > 0 ? `Ton ${ms} ms später` : ms < 0 ? `Ton ${-ms} ms früher` : '0 ms (unverändert)';
@@ -2441,7 +2473,7 @@ function card(it, o = {}, ctx) {
   const fb = el('div', 'fallback', it.name);
   // Bild des Anbieters, sonst Hintergrundbild, sonst (mit TMDB-Schlüssel) das Poster von TMDB, sonst der Titel
   const srcs = [it.img, it.backdrop].filter((x, i, a) => x && a.indexOf(x) === i);
-  const tryTmdb = () => tmdbPoster(it).then(u => { if (u && fb.isConnected) { const im = lazyImg(u, () => {}); fb.replaceWith(im); } });
+  const tryTmdb = () => tmdbPoster(it).then(u => { if (u && fb.isConnected) { const im = lazyImg(u, () => im.replaceWith(fb)); fb.replaceWith(im); } });
   const show = i => {
     if (i >= srcs.length) { if (!fb.isConnected) c.insertBefore(fb, c.firstChild); tryTmdb(); return; }
     const im = lazyImg(srcs[i], () => { im.remove(); show(i + 1); });
@@ -2771,6 +2803,145 @@ async function moreLikeThis(it) {
   scored.sort((a, b) => b[1] - a[1] || ((parseFloat(b[0].rating) || 0) - (parseFloat(a[0].rating) || 0)) || b[0].added - a[0].added);
   return scored.slice(0, 12).map(x => x[0]);
 }
+/* ---------- Filmreihe und Besetzung (TMDB, nur mit Schlüssel) ----------
+   Ein Abruf je Titel: Besetzung, Regie und zu welcher Filmreihe er gehört. Angezeigt wird nur, was der Anbieter auch hat. */
+const TMDB_LOC = { de: 'de-DE', tr: 'tr-TR', en: 'en-US', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', pl: 'pl-PL', nl: 'nl-NL', pt: 'pt-PT', ru: 'ru-RU', ar: 'ar-SA' };
+// Sprachen für den Titelvergleich: höchstens zwei der gewählten
+const tmdbLangs = () => { const l = (langs.length ? langs : ['de']).filter(x => TMDB_LOC[x]).slice(0, 2); return l.length ? l : ['de']; };
+const exMemo = new Map();
+function exOnce(key, fn) {   // die letzten 60 Abrufe merken; Fehler nicht
+  const old = exMemo.get(key);
+  if (old) return old;
+  const p = fn().catch(e => { exMemo.delete(key); throw e; });
+  exMemo.set(key, p);
+  if (exMemo.size > 60) exMemo.delete(exMemo.keys().next().value);
+  return p;
+}
+// n: Titel (deutsch/türkisch, original), s: Teile von Doppeltiteln („xXx – Triple X“ führt der Anbieter als „Triple X“)
+const titleParts = t => { const p = String(t || '').split(/:\s|\s[–—-]\s/); return p.length > 1 ? p.map(topicKey).filter(x => x.length >= 5) : []; };
+const tmdbEntry = x => {
+  const ts = [x.title || x.name, x.original_title || x.original_name];
+  return { i: x.id, y: year(x.release_date || x.first_air_date), n: ts.map(topicKey).filter((n, i, a) => n && a.indexOf(n) === i), s: titleParts(ts[0]).concat(titleParts(ts[1])) };
+};
+// derselbe Titel in einer zweiten Sprache: Namen zusammenlegen
+const mergeEntry = (o, e) => { ['n', 's'].forEach(k => e[k].forEach(n => { if (o[k].indexOf(n) < 0) o[k].push(n); })); };
+// TMDB-Nummer eines Titels: vom Anbieter, sonst über Name und Jahr (nur bei eindeutiger Übereinstimmung, sonst stünde eine fremde Besetzung da)
+async function tmdbIdOf(it, inf) {
+  const id = String(it.tmdb || (inf && (inf.tmdb_id || inf.tmdb)) || '').replace(/\D/g, '');
+  if (+id) return id;
+  const kind = it.kind === 'series' ? 'tv' : 'movie', n = topicKey(it.name), y = it.year || year(inf && (inf.releasedate || inf.releaseDate));
+  if (!n) return '';
+  const lgs = tmdbLangs().sort((a, b) => (b === it.lang) - (a === it.lang));
+  for (const l of lgs) {
+    const r = await tmdb(`search/${kind}?query=${enc(it.name)}&language=${TMDB_LOC[l]}`);
+    const same = (r.results || []).map(tmdbEntry).filter(x => x.n.indexOf(n) >= 0);
+    const hit = same.find(x => !y || !x.y || Math.abs(x.y - y) <= 1);
+    if (hit && (y || same.length === 1 || hit === same[0])) return String(hit.i);
+  }
+  return '';
+}
+function titleExtras(it, inf) {
+  if (!tmdbKey || (it.kind !== 'movie' && it.kind !== 'series')) return Promise.resolve(null);
+  return exOnce(it.kind + it.id, async () => {
+    const id = await tmdbIdOf(it, inf);
+    if (!id) return null;
+    const tv = it.kind === 'series';
+    const d = await tmdb(`${tv ? 'tv' : 'movie'}/${id}?language=de-DE&append_to_response=${tv ? 'aggregate_credits' : 'credits'}`);
+    const c = (tv ? d.aggregate_credits : d.credits) || {}, cast = [], seen = new Set();
+    const put = (p, role, job) => { if (p && p.id && !seen.has(p.id)) { seen.add(p.id); cast.push({ id: p.id, name: p.name, role: role || '', img: p.profile_path || '', job }); } };
+    (c.cast || []).slice(0, 12).forEach(p => put(p, p.character || (p.roles && p.roles[0] && p.roles[0].character), 'cast'));
+    (tv ? d.created_by || [] : (c.crew || []).filter(p => p.job === 'Director')).slice(0, 2).forEach(p => put(p, tv ? 'Idee' : 'Regie', 'crew'));
+    return { id, cast, coll: d.belongs_to_collection || null };
+  });
+}
+// Alle Teile einer Filmreihe in der Reihenfolge ihres Erscheinens, dazu die Fassung beim Anbieter (oder null)
+async function filmSeries(it, ex) {
+  if (!ex || !ex.coll) return null;
+  const parts = await exOnce('coll' + ex.coll.id, async () => {
+    const rs = await Promise.all(tmdbLangs().map(l => tmdb(`collection/${ex.coll.id}?language=${TMDB_LOC[l]}`))), by = new Map();
+    rs.forEach(r => (r.parts || []).forEach(x => {
+      const e = tmdbEntry(x), o = by.get(x.id);
+      if (o) mergeEntry(o, e); else { e.date = x.release_date || ''; by.set(x.id, e); }
+    }));
+    const today = new Date().toISOString().slice(0, 10);
+    return [...by.values()].filter(x => x.date && x.date <= today).sort((a, b) => a.date < b.date ? -1 : 1);
+  });
+  const items = (await grouped('movie')).items, lang = filmLang(it);
+  parts.forEach(x => { x.it = String(x.i) === String(ex.id) ? it : topicMatch([x], items, lang)[0] || null; });
+  return { name: String(ex.coll.name || '').replace(/\s*[-–]?\s*\(?(Filmreihe|Reihe|Collection|Sammlung)\)?$/i, ''), at: parts.findIndex(x => String(x.i) === String(ex.id)), parts: parts.map(x => ({ it: x.it, y: x.y })) };
+}
+function detailRow(title, note) {
+  const box = el('div', 'more-like'), h = el('h3', null, title), s = el('div', 'slider');
+  if (note) h.append(el('span', 'dnote', note));
+  box.append(h, s);
+  return { box, s };
+}
+// Filmreihe und Besetzung in die geöffneten Details einsetzen (vor „Mehr wie dieser“)
+async function addExtras(it, inf, before) {
+  const ex = await titleExtras(it, inf);
+  if (!ex || !before.isConnected) return;
+  const spot = el('div'); before.parentNode.insertBefore(spot, before);
+  if (ex.cast.length) {
+    const r = detailRow('Besetzung', 'OK zeigt weitere Titel');
+    r.box.classList.add('people');
+    ex.cast.forEach(p => {
+      const c = navify(el('div', 'person')), ph = el('div', 'ph', p.name.split(' ').map(w => w[0]).slice(0, 2).join(''));
+      c.setAttribute('aria-label', p.name + (p.role ? ', ' + p.role : ''));
+      if (p.img) { const im = lazyImg('https://image.tmdb.org/t/p/w185' + p.img, () => im.remove()); ph.append(im); }
+      c.append(ph, el('b', null, p.name), el('span', null, p.role));
+      c.onclick = () => showPerson(p);
+      r.s.append(c);
+    });
+    spot.append(r.box);
+  }
+  if (it.kind !== 'movie') return;
+  const f = await filmSeries(it, ex), have = f ? f.parts.filter(x => x.it) : [];
+  if (!f || have.length < 2 || !spot.isConnected) return;
+  const r = detailRow('Filmreihe: ' + f.name, have.length < f.parts.length ? `${have.length} von ${f.parts.length} Teilen bei deinem Anbieter` : `${f.parts.length} Teile`);
+  r.box.classList.add('parts');
+  f.parts.forEach((x, i) => {
+    if (!x.it) return;
+    const self = i === f.at, c = card(x.it, { label: `${i + 1}. ${x.y || ''}` + (self ? '\nDieser Film' : ''), onClick: () => { if (!self) showDetails(x.it); } });
+    if (self) c.classList.add('self');
+    r.s.append(c);
+  });
+  spot.insertBefore(r.box, spot.firstChild);
+}
+// „Mehr mit …“: Filme und Serien dieser Person, die der Anbieter hat (bekannteste zuerst)
+async function showPerson(p) {
+  const prev = document.activeElement, wrap = el('div', 'modal-wrap'), m = el('div', 'modal personpage');
+  m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', p.name);
+  const close = button('btn round close', '×', () => closeOverlay()); close.setAttribute('aria-label', 'Schließen');
+  const box = el('div', 'more-like'); box.append(el('h1', null, p.name), el('div', 'spinner small'));
+  m.tabIndex = -1; m.append(close, box); wrap.append(m);
+  wrap.onclick = e => { if (e.target === wrap) closeOverlay(); };
+  document.body.append(wrap); document.body.style.overflow = 'hidden';
+  pushOverlay(() => { wrap.remove(); if (!document.querySelector('.modal-wrap')) document.body.style.overflow = ''; restoreFocus(prev); });
+  m.focus({ preventScroll: true });
+  let list = [], err = false;
+  try {
+    const all = await exOnce('person' + p.id + p.job, async () => {
+      const rs = await Promise.all(tmdbLangs().map(l => tmdb(`person/${p.id}/combined_credits?language=${TMDB_LOC[l]}`))), by = new Map();
+      rs.forEach(r => (p.job === 'crew' ? (r.crew || []).filter(x => x.job === 'Director' || x.job === 'Creator' || x.job === 'Executive Producer') : r.cast || []).forEach(x => {
+        // Auftritte als Gast in Talkshows, Nachrichten und Shows zählen nicht
+        if (x.media_type === 'tv' && (/\b(self|himself|herself)\b/i.test(x.character || '') || (x.genre_ids || []).some(g => g === 10767 || g === 10763 || g === 10764))) return;
+        const k = x.media_type + x.id, e = tmdbEntry(x), o = by.get(k);
+        if (o) mergeEntry(o, e); else { e.tv = x.media_type === 'tv'; e.v = x.vote_count || 0; by.set(k, e); }
+      }));
+      return [...by.values()].sort((a, b) => b.v - a.v);
+    });
+    const [M, Se] = (await settle(['movie', 'series'].map(grouped))).map(r => r.status === 'fulfilled' ? r.value.items : []);
+    all.forEach(x => { const it = topicMatch([x], x.tv ? Se : M, langs[0] || '')[0]; if (it && list.indexOf(it) < 0) list.push(it); });
+  } catch (e) { err = true; }
+  if (!m.isConnected) return;
+  const g = el('div', 'grid');
+  setKids(box, el('h1', null, p.name), el('p', 'empty', err ? 'Die Filmdatenbank antwortet gerade nicht. Bitte später noch einmal versuchen.'
+    : list.length ? `${list.length} Titel bei deinem Anbieter` : 'Bei deinem Anbieter gibt es keine weiteren Titel mit dieser Person.'));
+  list.slice(0, 80).forEach(x => g.append(card(x, { onClick: () => showDetails(x) }, list)));
+  if (list.length) box.append(g);
+  const top = [].filter.call(document.querySelectorAll('.modal-wrap'), () => true).pop() === wrap, f = g.querySelector('.card');
+  if (top && f) f.focus({ preventScroll: true });
+}
 const detailsRefresh = new Set();   // offene Serien-Details nach dem Schauen aktualisieren (auch übereinander geöffnete)
 async function showDetails(it) {
   const prev = document.activeElement;
@@ -2857,6 +3028,7 @@ async function showDetails(it) {
       fillMeta(meta, { ...it, year: year(i.releasedate) || it.year, rating: i.rating || it.rating, genre: i.genre, duration: i.duration });
       sideInfo([['Besetzung', i.cast || i.actors], ['Regie', i.director], ['Genres', i.genre]]);
       addTrailer(acts, it, year(i.releasedate) || it.year);
+      addExtras(it, i, like).catch(() => {});
     } else {
       eps.append(el('div', 'spinner small'));
       const d = await getSeriesInfo(it.id), i = d.info || {};
@@ -2889,6 +3061,7 @@ async function showDetails(it) {
       };
       paint();
       detailsRefresh.add(paint);
+      addExtras(it, i, like).catch(() => {});
     }
   } catch (e) {
     setKids(eps);
@@ -3403,16 +3576,14 @@ async function topicFetch(t, kind, orig, pages) {
       const base = `discover/${tv ? 'tv' : 'movie'}?include_adult=false` + (genres.length ? '&with_genres=' + genres.join() : '') +
         (kw ? '&with_keywords=' + kw.join('%7C') : '') + (orig ? '&with_original_language=' + orig : '');
       // Titel in den Sprachen der App: der Anbieter führt Filme meist unter ihrem deutschen oder türkischen Namen
-      const LOC = { de: 'de-DE', tr: 'tr-TR', en: 'en-US', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', pl: 'pl-PL', nl: 'nl-NL', pt: 'pt-PT', ru: 'ru-RU', ar: 'ar-SA' };
-      const lgs = (langs.length ? langs : ['de']).filter(l => LOC[l]).slice(0, 2);
+      const lgs = tmdbLangs();
       const map = new Map(), take = r => (r.results || []).forEach(x => {
-        const e = map.get(x.id) || { i: x.id, y: year(x.release_date || x.first_air_date), n: [] };
-        [x.title || x.name, x.original_title || x.original_name].forEach(n => { n = topicKey(n); if (n && e.n.indexOf(n) < 0) e.n.push(n); });
-        map.set(x.id, e);
+        const e = tmdbEntry(x), o = map.get(x.id);
+        if (o) mergeEntry(o, e); else map.set(x.id, e);
       });
       // abwechselnd die bekanntesten (meiste Stimmen) und die gerade beliebtesten Titel: Klassiker und Neues
-      const jobs = [], first = await Promise.all((lgs.length ? lgs : ['de']).map(l => tmdb(`${base}&language=${LOC[l]}&sort_by=vote_count.desc&page=1`).then(r => {
-        const n = r.total_pages || 1, add = (sort, p) => jobs.push({ at: p * 2 + (sort === 'popularity' ? 1 : 0), u: `${base}&language=${LOC[l]}&sort_by=${sort}.desc&page=${p}` });
+      const jobs = [], first = await Promise.all(lgs.map(l => tmdb(`${base}&language=${TMDB_LOC[l]}&sort_by=vote_count.desc&page=1`).then(r => {
+        const n = r.total_pages || 1, add = (sort, p) => jobs.push({ at: p * 2 + (sort === 'popularity' ? 1 : 0), u: `${base}&language=${TMDB_LOC[l]}&sort_by=${sort}.desc&page=${p}` });
         for (let p = 2; p <= Math.min(n, pages); p++) add('vote_count', p);
         if (n > pages) for (let p = 1; p <= pages / 2; p++) add('popularity', p);   // sonst ist schon alles geladen
         return r;
@@ -3433,14 +3604,25 @@ async function topicFetch(t, kind, orig, pages) {
   })().finally(() => { delete topicBusy[ck]; }));
 }
 // TMDB-Liste mit dem eigenen Angebot abgleichen: Nummer, sonst Titel (Jahr darf um 1 abweichen)
+const matchIdx = new WeakMap();   // je Liste einmal: Nummer -> Titel, Name -> Titel
+function matchIndex(items) {
+  let m = matchIdx.get(items);
+  if (m) return m;
+  m = { t: new Map(), n: new Map() };
+  const put = (x, k, it) => { const a = x.get(k); if (a) a.push(it); else x.set(k, [it]); };
+  items.forEach(it => { const id = String(it.tmdb || '').replace(/\D/g, ''); if (+id) put(m.t, id, it); else { const n = topicKey(it.name); if (n) put(m.n, n, it); } });
+  matchIdx.set(items, m);
+  return m;
+}
 function topicMatch(list, items, want) {
-  const byT = new Map(), byN = new Map(), put = (m, k, it) => { const a = m.get(k); if (a) a.push(it); else m.set(k, [it]); };
-  items.forEach(it => { const id = String(it.tmdb || '').replace(/\D/g, ''); if (+id) put(byT, id, it); else { const n = it._nk2 || (it._nk2 = topicKey(it.name)); if (n) put(byN, n, it); } });
+  const ix = matchIndex(items), byT = ix.t, byN = ix.n;
   const rank = it => (want && it.lang === want ? -100 : 0) + langRank(it.lang) - quality(it.raw || it.name).rank / 100;
   const out = [], seen = new Set();
   list.forEach(x => {
     let c = byT.get(String(x.i)) || [];
     if (!c.length) x.n.forEach(n => { c = c.concat((byN.get(n) || []).filter(it => !it.year || !x.y || Math.abs(it.year - x.y) <= 1)); });
+    // Teil eines Doppeltitels: nur, wenn auf beiden Seiten das Jahr bekannt ist und passt
+    if (!c.length && x.s && x.y) x.s.forEach(n => { c = c.concat((byN.get(n) || []).filter(it => it.year && Math.abs(it.year - x.y) <= 1)); });
     if (!c.length) return;
     const it = c.reduce((a, b) => rank(b) < rank(a) ? b : a);
     if (!seen.has(it)) { seen.add(it); out.push(it); }
@@ -3929,6 +4111,7 @@ function playVod(e, at) {
 
   if (nowPlaying) nowPlaying.endHandler = onEnd;
   video.onended = onEnd;
+  sendTracks(e);
   announceNext(e);
   sendIntro(e);
 }
@@ -3972,6 +4155,19 @@ function sendIntro(e) {
   if (!APP || e.kind !== 'ep' || !window.NativePlayer.intro) return;
   const x = (store.get('intros', {}) || {})[e.seriesId];
   if (x && x.n >= 2 && x.e > x.s) { try { window.NativePlayer.intro(x.s, x.e); } catch (err) {} }
+}
+// Ton- und Untertitelwahl gilt für die ganze Serie: der Player meldet eine Auswahl, die nächste Folge bekommt sie wieder
+function learnTrack(np, type, w) {
+  if (!np || np.live || !np.e || np.e.kind !== 'ep' || np.e.seriesId == null || (type !== 'a' && type !== 't') || !w) return;
+  const all = store.get('tracks', {}) || {}, x = all[np.e.seriesId] || (all[np.e.seriesId] = {});
+  x[type] = w; x.ts = Date.now();
+  const ks = Object.keys(all); if (ks.length > 300) ks.sort((a, b) => all[a].ts - all[b].ts).slice(0, 50).forEach(k => delete all[k]);
+  store.set('tracks', all);
+}
+function sendTracks(e) {
+  if (!APP || e.kind !== 'ep' || !window.NativePlayer.tracks) return;
+  const x = (store.get('tracks', {}) || {})[e.seriesId];
+  if (x) { try { window.NativePlayer.tracks(JSON.stringify({ a: x.a, t: x.t })); } catch (err) {} }
 }
 // gesehene Folgen je Serie: { serienId: { folgenId: 1, _ts: Zeitpunkt } } (für Haken in der Folgenliste)
 const watchedAll = () => store.get('watched', {}) || {};
@@ -4172,8 +4368,20 @@ async function nextEpisode(e) {
     if (n && nowPlaying && nowPlaying.e === e) { toast('Nächste Folge ...'); playEpisode(n.series, n.ep, n.s); }
   } catch (e) {}
 }
+// Film aus einer Reihe: im Abspann den nächsten Teil anbieten, den der Anbieter hat
+async function announcePart(e) {
+  if (!tmdbKey || !window.NativePlayer.nextPart) return;
+  try {
+    const it = ((await grouped('movie')).all || []).find(x => String(x.id) === String(e.id));
+    const f = it && await filmSeries(it, await titleExtras(it)), n = f && f.at >= 0 && f.parts.slice(f.at + 1).find(x => x.it);
+    if (!n || !nowPlaying || nowPlaying.e !== e) return;
+    nowPlaying.nextMovie = n.it;
+    window.NativePlayer.nextPart(n.it.name + (n.y ? ` (${n.y})` : ''));
+  } catch (err) {}
+}
 // dem Player die nächste Folge mitteilen: er zeigt in den letzten Sekunden "Nächste Folge in … s"
 async function announceNext(e) {
+  if (APP && e.kind === 'movie') return announcePart(e);
   if (!APP || e.kind !== 'ep' || !window.NativePlayer.next) return;
   try {
     const n = await findNext(e);
@@ -4547,7 +4755,14 @@ $('#mPrefs').onclick = () => {
 };
 /* ---------- Einstellungen (beim ersten Start und über das Menü) ---------- */
 let sProbe = 'on';
-let sSub = '1';
+let sSub = '1', sSubC = '', sSubB = '';
+function paintSubPrev() {
+  const t = $('#subPrev').firstElementChild.style, b = sSubB;
+  t.fontSize = Math.round(22 * (+sSub || 1)) + 'px';
+  t.color = sSubC || '#fff';
+  t.background = b === 'box' ? 'rgba(0,0,0,.6)' : b === 'black' || !b ? '#000' : 'none';
+  t.textShadow = b === 'outline' ? '1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000,1px 1px #000,-1px -1px #000,1px -1px #000,-1px 1px #000' : b === 'shadow' ? '2px 2px 3px #000' : 'none';
+}
 let setupFirst = false, sLangs = [], sRes = 0, sLite = 'auto', sAfr = 'on';
 const AFR_OPTS = [['on', 'Anpassen (flüssiger)'], ['off', 'Nicht ändern']];
 const RES_OPTS = [[0, 'Automatisch'], [4, '4K'], [3, 'Full HD'], [2, 'HD']];
@@ -4563,7 +4778,7 @@ function chipRow(box, opts, pressed, tap) {
   $(box).pressed = pressed;
 }
 function syncChips() {
-  ['#langChips', '#resChips', '#liteChips', '#afrChips', '#subChips', '#probeChips'].forEach(id => {
+  ['#langChips', '#resChips', '#liteChips', '#afrChips', '#subChips', '#subColorChips', '#subBackChips', '#probeChips'].forEach(id => {
     const box = $(id);
     [...box.children].forEach(b => b.setAttribute('aria-pressed', box.pressed(b.dataset.v) ? 'true' : 'false'));
   });
@@ -4586,7 +4801,12 @@ function showSetup(firstRun) {
   $('#syncGroup').hidden = !(APP && window.NativePlayer.syncTest);
   $('#subGroup').hidden = !(APP && window.NativePlayer.subSize);
   sSub = subSize;
-  chipRow('#subChips', SUB_OPTS, v => v === sSub, v => { sSub = v; });
+  chipRow('#subChips', SUB_OPTS, v => v === sSub, v => { sSub = v; paintSubPrev(); });
+  sSubC = subColor; sSubB = subBack;
+  $('#subStyleBox').hidden = !(APP && window.NativePlayer.subStyle);
+  chipRow('#subColorChips', SUB_COLORS, v => v === sSubC, v => { sSubC = v; paintSubPrev(); });
+  chipRow('#subBackChips', SUB_BACKS, v => v === sSubB, v => { sSubB = v; paintSubPrev(); });
+  paintSubPrev();
   $('#updGroup').hidden = !UPD_ON;
   showUpdInfo();
   $('#storeGroup').hidden = !(APP && window.NativePlayer.storageInfo);
@@ -4647,7 +4867,7 @@ $('#teamCheck').onclick = async () => {
 };
 // Übernehmen; Rückgabe: hat sich etwas geändert?
 function saveSetup() {
-  const before = JSON.stringify([team, langs.slice().sort(), maxRes, liteMode, afrMode, probeOn, subSize, tmdbKey]);
+  const before = JSON.stringify([team, langs.slice().sort(), maxRes, liteMode, afrMode, probeOn, subSize, subColor, subBack, tmdbKey]);
   const t = $('#teamIn').value.trim();
   if (t !== team) { team = t; store.set('team', team); localStorage.removeItem('fixtures'); localStorage.removeItem('teamInfo'); }
   const langChanged = sLangs.slice().sort().join() !== langs.slice().sort().join();
@@ -4657,11 +4877,12 @@ function saveSetup() {
   afrMode = sAfr; store.set('afrMode', afrMode); applyAfr();
   probeOn = sProbe === 'on'; store.set('probeOn', probeOn);
   subSize = sSub; store.set('subSize', subSize); applySubSize();
+  subColor = sSubC; subBack = sSubB; store.set('subColor', subColor); store.set('subBack', subBack); applySubStyle();
   const nk = $('#tmdbIn').value.trim();
   if (nk !== tmdbKey) { tmdbKey = nk; store.set('tmdbKey', tmdbKey); store.set('top10Fail', 0); }
   store.set('setupDone', true);
   if (langChanged) { langMiss.clear(); clearCache(); }
-  return JSON.stringify([team, langs.slice().sort(), maxRes, liteMode, afrMode, probeOn, subSize, tmdbKey]) !== before;
+  return JSON.stringify([team, langs.slice().sort(), maxRes, liteMode, afrMode, probeOn, subSize, subColor, subBack, tmdbKey]) !== before;
 }
 $('#setupForm').onsubmit = e => {
   e.preventDefault();
