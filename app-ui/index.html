@@ -259,6 +259,8 @@
                grid-template-columns: repeat(auto-fill, minmax(clamp(116px, 12.5vw, 196px), 1fr)); }
   .grid .card { width: auto; }
   .empty { color: var(--muted); margin: 30px var(--pad); font-size: 16px; }
+  .empty:focus, .mhead:focus, .no-fv .empty:focus, .no-fv .mhead:focus { outline: none; }
+  p.empty:focus { color: #fff; }
   /* Fehlerseite (Anbieter nicht erreichbar) */
   .failbox { padding-top: 110px; max-width: 760px; }
   .failbox h2 { color: #fff; font-size: 26px; margin: 0 0 10px; }
@@ -916,6 +918,8 @@ function button(cls, text, onClick) {
   b.onclick = onClick;
   return b;
 }
+// Seite nur mit Text: er ist am Fernseher auswählbar. Sonst käme man nicht aus der Leiste heraus, und aufgeklappt verdeckt sie ihn
+function readable(on, e) { if (TV && on) { e.tabIndex = 0; e.dataset.nav = ''; } else { e.removeAttribute('tabindex'); e.removeAttribute('data-nav'); } return e; }
 function navify(e) { e.tabIndex = 0; e.dataset.nav = ''; e.setAttribute('role', 'button'); return e; }
 const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
@@ -2309,13 +2313,13 @@ async function render(name, arg, spot) {
     if (none && !accountProblem(info) && provEmpty(name)) { emptyPage(main, name, arg, token); return; }
     if (!none) emptyN = 0;
     if (none && !v.own)
-      rows.append(el('p', 'empty', accountProblem(info) ? accountProblem(info) + ' Ohne aktives Abo liefert der Anbieter keine Sender, Filme und Serien.' : v.empty || 'Hier gibt es noch nichts.'));
+      rows.append(readable(name !== 'search', el('p', 'empty', accountProblem(info) ? accountProblem(info) + ' Ohne aktives Abo liefert der Anbieter keine Sender, Filme und Serien.' : v.empty || 'Hier gibt es noch nichts.')));
     // Fernbedienung: sofort eine sichtbare Auswahl (Abspielen oder erste Kachel), statt erst nach dem ersten Tastendruck
     // (auch wenn die Auswahl verloren ging: Einstellungen geschlossen, Seite neu aufgebaut)
     const a = document.activeElement, back = spot && layer() === document.body && (!panelOn() || spot.chip) && (!inNav(a) || a === $('.links button.on')) ? findSpot(spot) : null;
     if (back) restoreFocus(back);
     else if (!a || a === document.body || a === $('#brand') || !a.isConnected || !a.getClientRects().length) {   // auch Taste der Suche, die gerade verschwunden ist
-      const first = panelOn() ? panelKey() : main.querySelector('.hero .btn.play, #rows .card');
+      const first = panelOn() ? panelKey() : main.querySelector('.hero .btn.play, #rows .card') || main.querySelector('#rows [data-nav]');
       if (first && (name === 'home' || TV)) first.focus();
       else if (!first && !v.own && railOn()) railTarget().focus({ preventScroll: true });   // leere Seite: Auswahl in die Leiste, sonst wirken die Pfeile nicht
     }
@@ -2701,7 +2705,7 @@ function matchBox(live, all) {
 // Eigene Seite des Vereins (Symbol in der Leiste): nächstes Spiel, Sender dazu, weitere Spiele
 function matchPage(live, all) {
   const box = el('div', 'mpage'), head = el('div', 'mhead');
-  const say = (t, sub) => { setKids(head, el('p', 'mkick', team || 'Spiele'), el('h1', null, t)); if (sub) head.append(el('p', 'mwhy', sub)); setKids(box, head); };
+  const say = (t, sub) => { setKids(head, el('p', 'mkick', team || 'Spiele'), el('h1', null, t)); if (sub) head.append(el('p', 'mwhy', sub)); setKids(box, readable(true, head)); };
   if (!team) { say('Kein Verein gewählt', 'Den Verein trägst du in den Einstellungen ein.'); return box; }
   say('Spielplan wird geladen …');
   matchData(live, all).then(d => {
@@ -2710,7 +2714,7 @@ function matchPage(live, all) {
     kick.append(badge, el('span', null, 'Nächstes Spiel'));
     setKids(head, kick, el('h1', null, `${m.home} – ${m.away}`), el('p', null, meta), when);
     if (why) head.append(el('p', 'mwhy', why));
-    setKids(box, head);
+    setKids(box, readable(!items.length, head));
     if (items.length) box.append(buildRow({ title: 'Sender zum Spiel', items }));
     const later = list.slice(1, 4);
     if (later.length) {
@@ -2721,7 +2725,7 @@ function matchPage(live, all) {
     matchTick(box, m, badge, when, () => matchPage(live, all));
     // Auswahl nicht verlieren, falls beim Laden noch nichts ausgewählt war
     const a = document.activeElement, c = box.querySelector('.card');
-    if (TV && box.isConnected && layer() === document.body && (!a || a === document.body)) (c || $('#teamBtn')).focus({ preventScroll: true });
+    if (TV && box.isConnected && layer() === document.body && (!a || a === document.body || a === head)) (c || head).focus({ preventScroll: true });
   }).catch(() => say('Spielplan gerade nicht erreichbar', 'Bitte später noch einmal versuchen.'));
   return box;
 }
@@ -6045,7 +6049,7 @@ function railTarget() {
 function railBack() {
   const m = lastMain && (lastMain.isConnected ? lastMain : lostCard(lastMain));
   if (m && usable(m) && $('#main').contains(m)) return m;
-  return [...$('#main').querySelectorAll('.hero .btn.play, #rows .card, .failbox .btn')].filter(usable)[0] || null;
+  return [...$('#main').querySelectorAll('.hero .btn.play, #rows .card, .failbox .btn, #rows .empty[data-nav], .mhead[data-nav]')].filter(usable)[0] || null;
 }
 function move(dir, rapid) {
   const root = layer();
