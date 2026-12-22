@@ -2036,7 +2036,8 @@ let argId = 0, viewToken = 0, current = 'home', currentArg = null;
 
 function go(name, arg, mode = 'push') {
   if (mode !== 'none') {
-    const id = ++argId;
+    const id = ++argId, s = history.state;
+    if (mode === 'push' && s && s.id && !s.overlay) viewSpot.set(s.id, spotOf(document.activeElement));
     viewArgs.set(id, arg);
     const st = { name, id };
     if (mode === 'push') history.pushState(st, ''); else history.replaceState(st, '');
@@ -2048,8 +2049,12 @@ window.addEventListener('popstate', e => {
   overlayBackAt = 0;
   if (overlays.length) { overlays.pop()(); return; }
   const s = e.state;
-  if (s && s.name && cfg) render(s.name, viewArgs.get(s.id) || null);
+  if (s && s.name && cfg) render(s.name, viewArgs.get(s.id) || null, viewSpot.get(s.id));
 });
+// je Seite im Verlauf die Kachel, von der aus es weiterging: Zurück landet wieder dort. Den Rollstand stellt render selbst her
+// (der Browser setzte ihn sonst nachträglich und schob die Auswahl aus dem Bild).
+const viewSpot = new Map();
+try { history.scrollRestoration = 'manual'; } catch (e) {}
 
 function pushOverlay(close) {
   overlays.push(close);
@@ -2065,8 +2070,8 @@ function closeOverlay() {
 }
 
 let renderFailed = false;
-async function render(name, arg) {
-  const token = ++viewToken;
+async function render(name, arg, spot) {
+  const token = ++viewToken, moved = current !== name;
   renderFailed = false;
   if (TV) spotOff();
   const retype = name === 'search' && current === 'search';   // Suche beim Tippen: alte Treffer bis zum Austausch stehen lassen (kein Flackern)
@@ -2110,8 +2115,9 @@ async function render(name, arg) {
       rows.append(el('p', 'empty', accountProblem(info) ? accountProblem(info) + ' Ohne aktives Abo liefert der Anbieter keine Sender, Filme und Serien.' : v.empty || 'Hier gibt es noch nichts.'));
     // Fernbedienung: sofort eine sichtbare Auswahl (Abspielen oder erste Kachel), statt erst nach dem ersten Tastendruck
     // (auch wenn die Auswahl verloren ging: Einstellungen geschlossen, Seite neu aufgebaut)
-    const a = document.activeElement;
-    if (!a || a === document.body || a === $('#brand') || !a.isConnected || a.closest('[hidden]')) {
+    const a = document.activeElement, back = spot && layer() === document.body && !panelOn() && (!inNav(a) || a === $('.links button.on')) ? findSpot(spot) : null;
+    if (back) restoreFocus(back);
+    else if (!a || a === document.body || a === $('#brand') || !a.isConnected || a.closest('[hidden]')) {
       const first = panelOn() ? panelKey() : main.querySelector('.hero .btn.play, #rows .card');
       if (first && (name === 'home' || TV)) first.focus();
     }
@@ -2867,6 +2873,7 @@ function lazyRows(container, defs) {
     if (i < defs.length && sentinel.getBoundingClientRect().top < innerHeight + (LITE ? 300 : 700)) { add(1); check(); } };
   const check = () => { if (scheduled) return; scheduled = true; requestAnimationFrame(() => { scheduled = false; near(); }); };
   add(LITE ? 3 : 6);
+  container._more = () => i < defs.length && sentinel.isConnected && (add(1), true);
   if (sentinel.isConnected) { io.observe(sentinel); lazyChecks.add(near); }
 }
 
@@ -2886,6 +2893,7 @@ function lazyGrid(container, items, cardOpts) {
     if (i < items.length && sentinel.getBoundingClientRect().top < innerHeight + (LITE ? 400 : 900)) { add(); check(); } };
   const check = () => { if (scheduled) return; scheduled = true; requestAnimationFrame(() => { scheduled = false; near(); }); };
   add();
+  g._more = () => i < items.length && sentinel.isConnected && (add(), true);
   if (sentinel.isConnected) { io.observe(sentinel); lazyChecks.add(near); }
 }
 
@@ -5741,22 +5749,34 @@ function alignRow(t, sb) {
 // Kachel wurde ersetzt (Reihe neu gebaut, z. B. „Weiterschauen“ nach dem Schauen): dieselbe Reihe (Titel) suchen,
 // darin denselben Titel, sonst dieselbe Stelle
 let lastCard = null;
-function lostCard(c) {
-  if (!c || c.isConnected || !c._it) return null;
-  const row = c.closest('.row'), h = row && row.querySelector('h2'), title = h && h.firstChild ? h.firstChild.textContent : null;
-  if (title === null) return null;
-  const nr = [].filter.call(document.querySelectorAll('#rows .row'), r => { const t = r.querySelector('h2'); return t && t.firstChild && t.firstChild.textContent === title; })[0];
-  if (!nr) return null;
-  const cards = nr.querySelectorAll('.slider .card'), key = x => x ? (x.kind === 'resume' ? 'r' + x.e.key : x.kind + x.id) : '', k = key(c._it);
-  for (let i = 0; i < cards.length; i++) if (cards[i]._it && key(cards[i]._it) === k) return cards[i];
-  return cards[Math.min(Array.prototype.indexOf.call(c.parentNode.children, c), cards.length - 1)] || null;
+const itemKey = x => x ? (x.kind === 'resume' ? 'r' + x.e.key : x.kind + x.id) : '';
+const rowName = r => { const h = r && r.querySelector('h2'); return h && h.firstChild ? h.firstChild.textContent : null; };
+// Lage einer Kachel (Reihe bzw. Raster, Titel, Stelle), auch wenn sie nicht mehr auf der Seite ist
+function spotOf(c) {
+  if (!c || !c.closest || !c.classList.contains('card') || !c.closest('#rows')) return null;
+  const grid = !!c.closest('.grid'), row = rowName(c.closest('.row'));
+  return grid || row !== null ? { row: grid ? null : row, key: itemKey(c._it), at: Array.prototype.indexOf.call(c.parentNode.children, c) } : null;
 }
+function findSpot(s) {
+  const rows = $('#rows');
+  if (!s || !rows) return null;
+  const find = () => s.row === null ? rows.querySelector('.grid') : [].filter.call(rows.querySelectorAll('.row'), r => rowName(r) === s.row)[0];
+  let box = find();
+  while (!box && rows._more && rows._more()) box = find();   // Reihe weiter unten: bis dorthin aufbauen
+  if (!box) return null;
+  const cards = s.row === null ? box.children : box.querySelectorAll('.slider .card');
+  if (s.row === null) while (cards.length <= s.at && box._more && box._more());
+  if (s.key) for (let i = 0; i < cards.length; i++) if (cards[i]._it && itemKey(cards[i]._it) === s.key) return cards[i];
+  return cards[Math.min(s.at, cards.length - 1)] || null;
+}
+const lostCard = c => c && !c.isConnected ? findSpot(spotOf(c)) : null;
 // Fokus nach dem Schließen eines Fensters zurück (auch wenn die Kachel inzwischen ersetzt wurde)
 function restoreFocus(prev) {
   const t = prev && prev.isConnected ? prev : lostCard(prev);
   if (!t || !t.focus) return;
   t.focus({ preventScroll: true });
   if (TV && layer() === document.body && t.closest('#rows .slider')) alignRow(t, 'auto');
+  else { const r = t.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) t.scrollIntoView({ block: 'center', inline: 'nearest' }); }
 }
 // Ende der Reihe: kurzes Anstoßen statt gar keiner Rückmeldung
 function bump(c, dir) {
@@ -5980,8 +6000,8 @@ window.__appBack = function () {
   if (!$('#menu').hidden) { $('#menu').hidden = true; $('#avatar').focus(); return true; }
   // Suchseite: aus den Treffern zuerst zurück zur Buchstabentafel, von dort zur vorigen Seite
   if (panelOn() && !overlays.length && !$('#main').hidden && $('#main').contains(document.activeElement)) { panelBack(); return true; }
-  // wie bei Netflix: aus einer Reihe zuerst nach oben ins Menü
-  if (TV && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset > 40 &&
+  // wie bei Netflix: aus einer Reihe zuerst nach oben ins Menü (nicht aus „Alle …“: das hat keinen Reiter, Zurück führt zur Reihe)
+  if (TV && current !== 'grid' && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset > 40 &&
       !$('#nav').contains(document.activeElement)) {
     if (!$('#main').classList.contains('spotpage')) spotOff();
     window.scrollTo(0, 0);
