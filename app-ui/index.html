@@ -1575,15 +1575,15 @@ function maskText(kind, text) {
   }
   return m;
 }
-// Gemerkte TMDB-Zuordnung je Art: { ts, key, m: { Titel-Nummer: [Genres, Beliebtheit, TMDB-Nummer] } }
-const GENRE_AGE = 3 * 864e5, genreIdxMem = {};
+// Gemerkte TMDB-Zuordnung je Art: { ts, key, v, m: { Titel-Nummer: [Genres, Beliebtheit, TMDB-Nummer, Jahr] } }
+const GENRE_AGE = 3 * 864e5, GENRE_V = 2, genreIdxMem = {};
 let genreBusy = false, genreFailAt = 0;
 const genreKey = () => [cfg && cfg.server, langs.join(), String(tmdbKey).slice(0, 6)].join('|');
 function genreIdx(kind) {
   let c = genreIdxMem[kind];
   if (c === undefined) c = genreIdxMem[kind] = store.get('genres_' + kind, null);
   const ok = !!c && !!c.m && c.key === genreKey();
-  if (tmdbKey && (!ok || Date.now() - c.ts > GENRE_AGE)) genreRefresh();
+  if (tmdbKey && (!ok || c.v !== GENRE_V || Date.now() - c.ts > GENRE_AGE)) genreRefresh();
   return ok ? c.m : null;
 }
 // alle Listen nacheinander im Hintergrund holen, danach die offene Seite neu zeichnen (nur, wenn gerade niemand darin blättert)
@@ -1594,12 +1594,12 @@ function genreRefresh() {
     await wait(1500);
     for (const kind of ['movie', 'series']) {
       const c = genreIdxMem[kind], key = genreKey();
-      if (c && c.key === key && Date.now() - c.ts < GENRE_AGE) continue;
+      if (c && c.key === key && c.v === GENRE_V && Date.now() - c.ts < GENRE_AGE) continue;
       const items = (await grouped(kind)).items;
       if (!items.length) continue;
       const m = genreMatch(kind, await genreSweep(kind), items);
       if (key !== genreKey()) continue;
-      genreIdxMem[kind] = { ts: Date.now(), key, m };
+      genreIdxMem[kind] = { ts: Date.now(), key, v: GENRE_V, m };
       store.set('genres_' + kind, genreIdxMem[kind]);
       if ((current === kind || current === 'home') && !overlays.length && $('#player').hidden && !$('#main').hidden && window.pageYOffset < 50) {
         const a = document.activeElement;
@@ -1633,7 +1633,7 @@ async function genreSweep(kind) {
         (d.results || []).forEach(x => {
           const e = tmdbEntry(x), o = by.get(x.id);
           if (o) mergeEntry(o.e, e);
-          else by.set(x.id, { e, g: maskIds(kind, x.genre_ids || []), v: x.vote_count || 0, p: x.popularity || 0, l: x.original_language });
+          else by.set(x.id, { e, g: maskIds(kind, x.genre_ids || []), v: x.vote_count || 0, r: x.vote_average || 0, p: x.popularity || 0, l: x.original_language });
         });
         if (p < max && p < (d.total_pages || 1)) jobs.push([u, p + 1, max]);
       } catch (e) { if (++miss > 8 || once === true) throw e; }
@@ -1646,6 +1646,11 @@ async function genreSweep(kind) {
 }
 // Treffer in der eigenen Liste (alle Fassungen). Heimische Titel haben weltweit wenige Stimmen und zählen in ihrer Sprache mehr
 // (auf „Türkisch“ stehen türkische Produktionen vor synchronisierten).
+// Reihenfolge: Beliebtheit (Zahl der Stimmen, wie gefragt gerade) und Bewertung. Bei wenigen Stimmen zählt die Bewertung kaum.
+function genreScore(x, own) {
+  const m = own ? 40 : 150, rate = (x.v * x.r + m * 6.3) / (x.v + m);
+  return Math.log10(1 + x.v * (own ? 6 : 1)) + 0.7 * Math.log10(1 + x.p) + 0.9 * (rate - 6.3);
+}
 function genreMatch(kind, by, items) {
   const ix = matchIndex(items), out = {}, near = (it, y) => !it.year || !y || Math.abs(it.year - y) <= 1;
   by.forEach((x, id) => {
@@ -1653,12 +1658,31 @@ function genreMatch(kind, by, items) {
     x.e.n.forEach(n => { c = c.concat((ix.n.get(n) || []).filter(it => near(it, x.e.y))); });
     if (!c.length && x.e.y) x.e.s.forEach(n => { c = c.concat((ix.n.get(n) || []).filter(it => it.year && near(it, x.e.y))); });
     c.forEach(it => {
-      const own = x.l === it.lang && x.l !== 'en', first = own && x.l === 'tr' && x.v >= 5 ? 4 : 0;
-      const sc = Math.round((first + Math.log10(1 + x.v * (own ? 6 : 1)) + 0.7 * Math.log10(1 + x.p)) * 100) / 100, o = out[it.id];
-      if (!o || o[1] < sc) out[it.id] = [x.g, sc, id];
+      const own = x.l === it.lang && x.l !== 'en', first = own && x.l === 'tr' && x.v >= 5 ? 6 : 0;
+      const sc = Math.round((first + genreScore(x, own)) * 100) / 100, o = out[it.id];
+      if (!o || o[1] < sc) out[it.id] = [x.g, sc, id, +x.e.y || 0];
     });
   });
   return out;
+}
+// In den Reihen stehen nur Titel der letzten 6 Jahre, Älteres erst unter „Alle …“. Jahr von TMDB, sonst vom Anbieter.
+const NEW_YEARS = 6;
+const isNew = (it, idx, min) => { const x = idx && idx[it.id], y = +(x && x[3]) || +it.year || 0; return y ? y >= min : null; };   // null = Jahr unbekannt
+const newMin = () => new Date().getFullYear() - NEW_YEARS;
+const newMemo = new WeakMap();   // dieselbe Liste behalten, damit auch das Sortieren nach Datum gemerkt bleibt
+function newOnly(kind, items) {
+  const idx = genreIdx(kind), min = newMin(), m = newMemo.get(items);
+  if (m && m.idx === idx) return m.out;
+  let out = items.filter(it => isNew(it, idx, min));
+  if (!out.length) out = items.filter(it => isNew(it, idx, min) === null);   // Anbieter nennt gar keine Jahre: lieber die als nichts
+  newMemo.set(items, { idx, out });
+  return out;
+}
+// neue zuerst, dann ohne Jahr, dann ältere (sonst gleiche Reihenfolge); head = so viele davon zeigt die Reihe
+function newFirst(l, idx, min) {
+  const a = [], b = [], c = [];
+  l.forEach(it => { const n = isNew(it, idx, min); (n ? a : n === null ? b : c).push(it); });
+  return { items: a.concat(b, c), head: a.length || b.length };
 }
 // Reihen einer Sprache: Genres, „Alle Filme“
 const genreMemo = new WeakMap();
@@ -1676,7 +1700,8 @@ function genreRows(kind, items, groups) {
     const x = idx && idx[it.id], m = (x && x[0]) || maskText(kind, it.genre) || maskText(kind, cat[it.cat]);
     if (m) buckets.forEach((l, i) => { if (m & 1 << i) l.push(it); });
   });
-  const out = { all, genres: buckets.map((l, i) => ({ title: GENRES[kind][i][0], items: l, i })).filter(g => g.items.length >= 3) };
+  const min = newMin(), out = { all: newFirst(all, idx, min),
+    genres: buckets.map((l, i) => Object.assign({ title: GENRES[kind][i][0], i }, newFirst(l, idx, min))).filter(g => g.items.length >= 3 && g.head) };
   genreMemo.set(items, { idx, langs: langs.join(), out });
   return out;
 }
@@ -1686,24 +1711,28 @@ function homeGenres(kind, g) {
   Object.keys(prefs.genre || {}).forEach(k => { if (k.indexOf(pre) === 0) { const m = maskText(kind, k.slice(pre.length)); w.forEach((x, i) => { if (m & 1 << i) w[i] += prefs.genre[k]; }); } });
   const parts = (opts.length ? opts : ['']).map(l => genreRows(kind, l ? langPart(g.items, l) : g.items, g.groups).genres);
   GENRES[kind].map((x, i) => i).sort((a, b) => w[b] - w[a] || a - b).forEach(i => {
-    const lists = parts.map(rows => (rows.filter(x => x.i === i)[0] || { items: [] }).items), items = [], seen = new Set();
-    for (let n = 0, max = Math.max(...lists.map(l => l.length)); n < max; n++) lists.forEach(l => {
+    const rows = parts.map(l => l.filter(x => x.i === i)[0]).filter(Boolean), items = [], seen = new Set();
+    const zip = lists => { for (let n = 0, max = Math.max(0, ...lists.map(l => l.length)); n < max; n++) lists.forEach(l => {
       const it = l[n], x = it && idx[it.id], k = it && (x ? 't' + x[2] : nkOf(it) + '|' + (it.year || ''));
       if (it && !seen.has(k)) { seen.add(k); items.push(it); }
-    });
-    if (items.length >= 5) out.push({ title: rowTitle(label, GENRES[kind][i][0]), items, cat: kind });
+    }); };
+    zip(rows.map(x => x.items.slice(0, x.head)));
+    const head = items.length;
+    if (head < 5) return;
+    zip(rows.map(x => x.items.slice(x.head)));
+    out.push({ title: rowTitle(label, GENRES[kind][i][0]), items, head, cat: kind });
   });
   return out;
 }
 // Seite „Filme“ bzw. „Serien“
 async function kindPage(kind) {
-  const pg = langPage(await grouped(kind)), own = sugg(pg.items), rec = recommend(kind, own, 40), label = kind === 'series' ? 'Serien' : 'Filme', sw = langSwitch(label, pg);
-  const h = hero(pickHero(rec) || pickHero(own, kind)), gr = genreRows(kind, pg.items, pg.groups);
+  const pg = langPage(await grouped(kind)), own = sugg(pg.items), fresh = newOnly(kind, own), rec = recommend(kind, fresh, 40), label = kind === 'series' ? 'Serien' : 'Filme', sw = langSwitch(label, pg);
+  const h = hero(pickHero(rec) || pickHero(fresh, kind) || pickHero(own, kind)), gr = genreRows(kind, pg.items, pg.groups);
   if (h && sw) h.append(sw);
   return { hero: h, top: h ? [] : [sw], rows: curate([top10Row(kind, own), { title: 'Empfohlen für dich', items: rec, fresh: true },
-           { title: 'Neue ' + label, items: newest(gr.all).slice(0, 80), fresh: true },
-           ...gr.genres.map(g => ({ title: g.title, items: g.items })),   // die Sprache zeigt schon der Schalter
-           { title: 'Alle ' + label, items: gr.all }]) };
+           { title: 'Neue ' + label, items: newest(newOnly(kind, gr.all.items)).slice(0, 80), fresh: true },
+           ...gr.genres.map(g => ({ title: g.title, items: g.items, head: g.head })),   // die Sprache zeigt schon der Schalter
+           { title: 'Alle ' + label, items: gr.all.items, head: gr.all.head }]) };
 }
 async function grouped(k) {
   const [cats, all] = await Promise.all([getCats(k).catch(() => []), getItems(k)]);
@@ -2027,12 +2056,12 @@ function curate(defs) {
       if (a.length < d.items.length) row = Object.assign({}, d, { items: a });
     } else if (d.cat) {
       // nur der vordere Teil zählt (große Kategorien mit Tausenden Titeln nicht ganz durchgehen)
-      const head = d.items.slice(0, ROW_MAX * 3), a = [], b = [], own = new Set();
+      const head = d.items.slice(0, Math.min(ROW_MAX * 3, d.head || Infinity)), a = [], b = [], own = new Set();
       head.forEach(it => { const k = shownKey(it); (shown.has(k) || own.has(k) ? b : a).push(it); own.add(k); });
-      if (a.length < Math.min(ROW_MAX, d.items.length) / 2) return;
+      if (a.length < Math.min(ROW_MAX, head.length) / 2) return;
       if (b.length) row = Object.assign({}, d, { items: a.concat(b, d.items.slice(head.length)) });
     }
-    row.items.slice(0, ROW_MAX).forEach(it => shown.add(shownKey(it)));
+    row.items.slice(0, Math.min(ROW_MAX, row.head || ROW_MAX)).forEach(it => shown.add(shownKey(it)));
     push(row);
   });
   return out;
@@ -2579,12 +2608,12 @@ const VIEWS = {
       if (!L.items.length && res.every(r => r.status === 'rejected')) throw res[0].reason;
       return { rows: [], empty: 'Dein Anbieter liefert keine Filme und Serien. Die Sender findest du links unter „Live TV“.' };
     }
-    const sM = sugg(M.items), sS = sugg(S.items);
-    const recM = recommend('movie', sM, 30), recS = recommend('series', sS, 30);
+    const sM = sugg(M.items), sS = sugg(S.items), nM = newOnly('movie', sM), nS = newOnly('series', sS);
+    const recM = recommend('movie', nM, 30), recS = recommend('series', nS, 30);
     const fav = favRow(), rows = [resumeRow(), top10Row('movie', sM), top10Row('series', sS),
       { title: 'Empfohlen für dich', items: mix(recM, recS).slice(0, 40), fresh: true },
       fav && { title: fav.title, items: fav.items.filter(it => it.kind !== 'live') },
-      { title: 'Neue Filme', items: newest(sM).slice(0, 80), fresh: true }, { title: 'Neue Serien', items: newest(sS).slice(0, 80), fresh: true }];
+      { title: 'Neue Filme', items: newest(nM).slice(0, 80), fresh: true }, { title: 'Neue Serien', items: newest(nS).slice(0, 80), fresh: true }];
     // Genres: was du oft schaust zuerst; Reihen, die nur Gezeigtes wiederholen, fallen weg (höchstens 6 je Art)
     const mc = homeGenres('movie', M), sc = homeGenres('series', S);
     for (let i = 0; i < 10; i++) {
@@ -2596,7 +2625,7 @@ const VIEWS = {
     liveWarmT = setTimeout(() => { grouped('live').then(L => matchData(L.items, L.all)).catch(() => {}); }, 3000);
     const n = { movie: 0, series: 0 };
     const out = curate(rows).filter(d => !d.cat || ++n[d.cat] <= 6);
-    return { hero: hero(pickHero(mix(recM, recS)) || pickHero(sM, 'movie') || pickHero(sS, 'series'), true), rows: out };
+    return { hero: hero(pickHero(mix(recM, recS)) || pickHero(nM, 'movie') || pickHero(nS, 'series') || pickHero(sM, 'movie') || pickHero(sS, 'series'), true), rows: out };
   },
   async live() {
     const L = await grouped('live');
@@ -2835,12 +2864,12 @@ function buildRow(d) {
   const r = el('section', 'row');
   if (d.id) r.id = d.id;
   const h = el('h2', null, d.title);
-  const more = d.items.length > ROW_MAX;
+  const max = Math.min(ROW_MAX, d.head || ROW_MAX), more = d.items.length > max;   // head: Rest erst unter „Alle …“
   const showAll = () => go('grid', { title: d.title, items: d.items, cardOpts: d.cardOpts });
   if (d.action) h.append(button(null, d.action.label, d.action.onClick));
   if (more) h.append(button('hdr-all', 'Alle anzeigen ›', showAll));
   const s = el('div', 'slider');
-  for (const it of d.items.slice(0, ROW_MAX)) s.append(card(it, d.cardOpts && d.cardOpts(it), d.items));
+  for (const it of d.items.slice(0, max)) s.append(card(it, d.cardOpts && d.cardOpts(it), d.items));
   if (more) {
     const m = navify(el('div', 'card more-card ' + (d.items[0].kind === 'live' ? 'chan' : 'poster'), `Alle ${d.items.length} ›`));
     m.onclick = showAll;
