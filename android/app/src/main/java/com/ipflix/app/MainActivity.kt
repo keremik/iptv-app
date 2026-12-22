@@ -967,7 +967,7 @@ class MainActivity : AppCompatActivity() {
       val p = player
       // Live zu lange pausiert ("hinter dem Live-Fenster"): einfach wieder am aktuellen Live-Punkt einsteigen
       if (p != null && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-        p.seekToDefaultPosition(); p.prepare(); p.playWhenReady = true
+        p.seekToDefaultPosition(); p.prepare()   // angehalten bleibt angehalten
         return
       }
       // Format/Decoder-Fehler: anderer Weg (TS statt HLS) kann helfen, Wiederholen nicht
@@ -1857,8 +1857,9 @@ class MainActivity : AppCompatActivity() {
     val p = player ?: return@Runnable
     if (isLive || syncTest || overlay.visibility != View.VISIBLE || bgStopped) return@Runnable
     if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@Runnable
-    val st = p.playbackState
-    if (st != Player.STATE_READY && st != Player.STATE_BUFFERING) return@Runnable   // zu Ende oder Fehler: nichts tun
+    if (p.playbackState == Player.STATE_ENDED) return@Runnable
+    // auch mitten im Wiederverbinden nach einem Fehler: sonst liefen die Versuche weiter und die neue Verbindung
+    // blieb im Hintergrund offen
     bgPosMs = p.currentPosition; bgStopped = true
     main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null
     p.playWhenReady = false; p.stop()
@@ -1895,6 +1896,7 @@ class MainActivity : AppCompatActivity() {
     if (bgStopped) {
       bgStopped = false
       if (p != null && !isLive && overlay.visibility == View.VISIBLE) {
+        if (!stillAsk) showStatus(null)   // z. B. „Keine Internetverbindung“ von vorher
         reload(play = false, atMs = bgPosMs)
         main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000)
         ui.show()
