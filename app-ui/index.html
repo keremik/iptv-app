@@ -1803,16 +1803,19 @@ let liveSession = null;
 // Gezählt wird nur echte Wiedergabe (ab dem ersten Bild), und erst nach 20 Sekunden:
 // ein Stream, der nicht startet, oder Durchzappen verfälscht sonst die Liste.
 function markPlaying() { if (liveSession && !liveSession.start) liveSession.start = Date.now(); }
-function endLive() {
-  const s = liveSession;
-  liveSession = null;
+function countLive(s) {
   if (!s || !s.start) return;
-  const sec = (Date.now() - s.start) / 1000;
+  const sec = Math.min((Date.now() - s.start) / 1000, 4 * 3600);
   if (sec < 20) return;
   const c = prefs.chan[s.it.id] || (prefs.chan[s.it.id] = { n: 0, t: 0 });
-  c.n++; c.t += Math.min(sec, 4 * 3600); c.last = Date.now();
+  if (!s.saved) c.n++;
+  c.t += sec - (s.saved || 0); s.saved = sec; c.last = s.at = Date.now();
   savePrefs();
 }
+function endLive() { const s = liveSession; liveSession = null; countLive(s); }
+// Auch zwischendurch sichern (nach 20 bis 50 s, dann alle 5 Minuten): Hängt der Stick am USB des Fernsehers, ist beim
+// Ausschalten sofort der Strom weg und der Sender fehlte sonst unter „Zuletzt gesehen“.
+setInterval(() => { const s = liveSession; if (s && (!s.at || Date.now() - s.at >= 5 * 60e3)) countLive(s); }, 30e3);
 // Sehzeit zählt, ältere Gewohnheiten verblassen (Halbwertszeit 3 Wochen)
 const chanScore = c => (c.t + c.n * 120) * Math.pow(0.5, (Date.now() - c.last) / (21 * 864e5));
 function recentChannels(all, max) {
