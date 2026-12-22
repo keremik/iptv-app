@@ -2130,6 +2130,7 @@ async function render(name, arg, spot) {
     else if (!a || a === document.body || a === $('#brand') || !a.isConnected || a.closest('[hidden]')) {
       const first = panelOn() ? panelKey() : main.querySelector('.hero .btn.play, #rows .card');
       if (first && (name === 'home' || TV)) first.focus();
+      else if (!first && !v.own && railOn()) railTarget().focus({ preventScroll: true });   // leere Seite: Auswahl in die Leiste, sonst wirken die Pfeile nicht
     }
   } catch (e) {
     if (token !== viewToken) return;
@@ -5841,6 +5842,7 @@ function move(dir, rapid) {
     // Auswahl verloren (Element ersetzt/entfernt) oder liegt noch hinter einem Fenster ohne Knöpfe
     const start = list.filter(e => e.matches('.btn.play, [data-nav]'))[0] || list[0];
     if (!start && panelOn() && root === document.body) { panelKey().focus({ preventScroll: true }); return; }
+    if (!start && railOn() && root === document.body) { railTarget().focus({ preventScroll: true }); return; }
     if (!start) { if (root !== document.body && !root.contains(cur)) { root.tabIndex = -1; root.focus({ preventScroll: true }); } return; }
     if (!TV || root !== document.body) { start.focus(); start.scrollIntoView({ block: 'center', inline: 'nearest' }); return; }
     best = lostCard(lastCard) || start;   // Fernseher: zurück in die Reihe, sonst wie ein normaler Schritt
