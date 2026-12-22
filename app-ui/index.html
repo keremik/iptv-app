@@ -1003,7 +1003,7 @@ function api(action, extra = '', raw) {
   const req = fetch(px(url), ac ? { signal: ac.signal } : undefined).then(async r => {
     if (big) arm(90e3);
     if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text().catch(() => '')).slice(0, 120)}`.trim());
-    return raw ? r.text() : r.json();
+    return raw ? r.arrayBuffer() : r.json();
   });
   return Promise.race([req, late]).then(d => { clearTimeout(timer); return d; }, e => { clearTimeout(timer); throw e; });
 }
@@ -1026,7 +1026,9 @@ async function readList(action) {
   try {
     if (!window.caches) return null;
     const c = await caches.open(LIST_CACHE), r = await c.match(listKey(action));
-    return r ? { data: await r.json(), ts: +r.headers.get('x-ts') || 0 } : null;
+    if (!r) return null;
+    const data = unpackList(await r.json());
+    return { data, seen: r.headers.get('x-seen') || listSig(data) };
   } catch (e) { return null; }
 }
 // Gespeicherte Listen eines früheren Kontos oder Servers entfernen (nur die aktuellen behalten)
@@ -1037,34 +1039,79 @@ async function pruneLists() {
     for (const req of await c.keys()) if (req.url.indexOf(keep) !== 0) await c.delete(req);
   } catch (e) {}
 }
-// gespeicherte Liste als Text (Vergleich mit dem Anbieter ohne JSON.parse/JSON.stringify)
-async function readListText(action) {
-  try {
-    if (!window.caches) return null;
-    const r = await (await caches.open(LIST_CACHE)).match(listKey(action));
-    return r ? await r.text() : null;
-  } catch (e) { return null; }
+/* Gespeichert werden von den großen Listen nur die Felder, die norm() liest, spaltenweise: etwa ein Drittel der Antwort des Anbieters,
+   der Start aus dem Speicher geht entsprechend schneller. Stände älterer Versionen (die Antwort selbst) bleiben lesbar.
+   x-sig: Fingerabdruck der ganzen Antwort (unverändert = nichts zu tun), x-seen: kurzer Fingerabdruck für die Anzeige (listSig). */
+const LIST_COLS = {
+  get_live_streams: ['name', 'stream_id', 'stream_icon', 'category_id', 'num', 'tv_archive', 'tv_archive_duration', 'is_adult'],
+  get_vod_streams: ['name', 'stream_id', 'stream_icon', 'category_id', 'tmdb', 'tmdb_id', 'container_extension', 'rating', 'added', 'year', 'releasedate', 'genre', 'plot', 'is_adult'],
+  get_series: ['name', 'series_id', 'cover', 'category_id', 'tmdb', 'tmdb_id', 'plot', 'genre', 'rating', 'releaseDate', 'release_date', 'backdrop_path', 'last_modified', 'is_adult'],
+};
+function unpackList(p) {
+  if (!p || p.v !== 2) return p;
+  const ks = Object.keys(p.c), out = new Array(p.n);
+  if (ks.some(k => p.c[k].length !== p.n)) throw new Error('Speicherstand unvollständig');   // readList: dann neu laden
+  for (let i = 0; i < p.n; i++) { const x = {}; for (let j = 0; j < ks.length; j++) x[ks[j]] = p.c[ks[j]][i]; out[i] = x; }
+  return out;
 }
-async function writeList(action, data) {
+const isObj = x => !!x && typeof x === 'object';
+const textOf = buf => new TextDecoder().decode(buf);
+// Antwort als Liste: leere Einträge (null) weg; manche Anbieter liefern statt einer Liste ein Objekt mit laufenden Nummern
+function parseList(buf) {
+  const d = JSON.parse(textOf(buf));
+  if (Array.isArray(d)) return d.every(isObj) ? d : d.filter(isObj);
+  const ks = isObj(d) ? Object.keys(d) : [];
+  return ks.length && ks.every(k => /^\d+$/.test(k) && isObj(d[k])) ? ks.map(k => d[k]) : d;
+}
+// Fingerabdruck einer Antwort, in Stücken (20 MB am Stück ruckeln)
+async function bufSig(buf) {
+  const n = buf.byteLength, w = new Uint32Array(buf, 0, n >> 2);
+  let h = n;
+  const add = x => { h = Math.imul(h ^ x, 2654435761); h ^= h >>> 15; };
+  for (let i = 0; i < w.length;) { for (const end = Math.min(i + 4e5, w.length); i < end; i++) { h = Math.imul(h ^ w[i], 2654435761); h ^= h >>> 15; } if (i < w.length) await wait(0); }
+  new Uint8Array(buf, n - n % 4).forEach(add);
+  return n + '.' + (h >>> 0).toString(36);
+}
+async function savedSig(action) {
+  try { const r = await (await caches.open(LIST_CACHE)).match(listKey(action)); return r ? r.headers.get('x-sig') : ''; } catch (e) { return ''; }
+}
+let listGen = 0;                         // zählt beim Leeren hoch: noch laufendes Speichern (abgemeldet, geleert) verfällt
+async function writeList(action, d, sig) {
   try {
     if (!window.caches) return;
+    const gen = listGen, key = listKey(action), seen = listSig(d), cols = Array.isArray(d) && LIST_COLS[action], parts = [];
+    if (cols) {
+      parts.push(`{"v":2,"n":${d.length},"c":{`);
+      for (const k of cols) {   // eine Spalte je Schritt, damit die Bedienung flüssig bleibt
+        const a = d.map(k === 'backdrop_path' ? x => first(x[k]) : x => x[k]);
+        if (a.some(v => v != null)) parts.push((parts.length > 1 ? ',' : '') + JSON.stringify(k) + ':' + JSON.stringify(a));
+        await wait(0);
+      }
+      parts.push('}}');
+    } else parts.push(JSON.stringify(d));
     const c = await caches.open(LIST_CACHE);
-    await c.put(listKey(action), new Response(typeof data === 'string' ? data : JSON.stringify(data), { headers: { 'content-type': 'application/json', 'x-ts': String(Date.now()) } }));
+    if (gen !== listGen) return;
+    await c.put(key, new Response(new Blob(parts), { headers: { 'content-type': 'application/json', 'x-sig': sig, 'x-seen': seen } }));
   } catch (e) {}
 }
-const listSig = d => Array.isArray(d) ? d.length + ':' + JSON.stringify(d[0] || 0).length + ':' + JSON.stringify(d[d.length - 1] || 0) : '';
+// frisch geladene Liste speichern; große erst, wenn die Seite steht
+function keepList(action, d, buf) {
+  const gen = listGen, of = listKey('');
+  wait(d.length > 5000 ? 1500 : 0).then(() => bufSig(buf)).then(sig => { if (gen === listGen && cfg && listKey('') === of) return writeList(action, d, sig); }).catch(() => {});
+}
+const listSig = d => { if (!Array.isArray(d)) return ''; const t = JSON.stringify([d[0] || 0, d[d.length - 1] || 0]); let h = 0; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 2654435761) ^ h >>> 15; return d.length + ':' + (h >>> 0).toString(36); };
 const freshNow = new Set();             // in dieser Sitzung schon frisch vom Anbieter geholt (Start: nicht doppelt laden)
 const listSeen = {};                    // Fingerabdruck der zuletzt angezeigten Liste je Abfrage
 function listApi(action) {
   if (listFresh) return api(action, '', true).then(t => {
-    const d = JSON.parse(t);
+    const d = parseList(t);
     // plötzlich leer (Anbieter überlastet): die gespeicherte Liste behalten statt sie zu löschen
     if (Array.isArray(d) && !d.length) return readList(action).then(old => old && Array.isArray(old.data) && old.data.length ? old.data : d);
-    writeList(action, t); listSeen[action] = listSig(d); return d;
+    keepList(action, d, t); listSeen[action] = listSig(d); return d;
   });
   return readList(action).then(hit => {
-    if (hit && Array.isArray(hit.data) && hit.data.length) { listSeen[action] = listSig(hit.data); return hit.data; }
-    return api(action, '', true).then(t => { const d = JSON.parse(t); writeList(action, t); listSeen[action] = listSig(d); freshNow.add(action); store.set('listsTs', Date.now()); return d; });
+    if (hit && Array.isArray(hit.data) && hit.data.length) { listSeen[action] = hit.seen; return hit.data; }
+    return api(action, '', true).then(t => { const d = parseList(t); keepList(action, d, t); listSeen[action] = listSig(d); freshNow.add(action); store.set('listsTs', Date.now()); return d; });
   });
 }
 // Im Hintergrund alle Listen neu holen; hat sich etwas geändert, gelten die neuen Daten ab der nächsten Ansicht
@@ -1078,17 +1125,17 @@ async function refreshLists(reason) {
       for (const action of CAT[k]) {
         if (reason === 'start' && freshNow.has(action)) { ok++; continue; }
         try {
-          // Text vergleichen: unverändert (der Normalfall) = kein JSON.parse/stringify von 20.000 Einträgen,
+          // Fingerabdruck vergleichen: unverändert (der Normalfall) = kein JSON.parse/stringify von 20.000 Einträgen,
           // das auf dem Stick kurz nach dem Start mehrere hundert ms ruckelt
-          const t = await api(action, '', true);
-          if (t === await readListText(action)) { ok++; continue; }
-          let d; try { d = JSON.parse(t); } catch (e) { continue; }
+          const t = await api(action, '', true), sig = await bufSig(t);
+          if (sig === await savedSig(action)) { ok++; continue; }
+          let d; try { d = parseList(t); } catch (e) { continue; }
           if (!Array.isArray(d)) continue;
           // plötzlich leere Liste (Anbieter überlastet, Abo kurz abgelaufen): gespeicherte Liste nicht überschreiben,
           // sonst startet die App beim nächsten Mal ohne Inhalte
           if (!d.length) { const old = await readList(action); if (old && Array.isArray(old.data) && old.data.length) continue; }
           ok++;
-          await writeList(action, t);
+          await writeList(action, d, sig);
           if (listSeen[action] !== undefined && listSig(d) !== listSeen[action]) {
             changed = true;
             delete memo[(action === CAT[k][0] ? 'c' : 'i') + k];
@@ -1216,7 +1263,7 @@ function onceInfo(p, id, fn) {
 const getVodInfo = id => onceInfo('v', id, () => api('get_vod_info', '&vod_id=' + enc(id)));
 const getSeriesInfo = id => onceInfo('s', id, () => api('get_series_info', '&series_id=' + enc(id)));
 const clearCache = () => { for (const k in memo) delete memo[k]; for (const k in ITEMS) delete ITEMS[k]; };
-const clearListCache = () => { try { if (window.caches) caches.delete(LIST_CACHE); } catch (e) {} store.set('listsTs', 0); };
+const clearListCache = () => { listGen++; try { if (window.caches) caches.delete(LIST_CACHE); } catch (e) {} store.set('listsTs', 0); };
 
 /* ---------- Sprachen ----------
    words: Wortanfänge im Kategorienamen, safe: eindeutige Kürzel überall,
