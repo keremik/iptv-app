@@ -1226,9 +1226,12 @@ class MainActivity : AppCompatActivity() {
     main.removeCallbacks(restoreLater)
     subtitleView.text = ""; subtitleView.visibility = View.GONE
     p.setMediaItem(MediaItem.fromUri(url))
-    p.prepare()
+    // App inzwischen verlassen (Home-Taste, während die Folgenliste noch lud): nicht im Hintergrund mit Ton losspielen,
+    // onResume verbindet erst bei der Rückkehr (Film an der gemerkten Stelle, angehalten)
+    val front = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    if (front) p.prepare() else if (!live) { bgPosMs = startSec * 1000L; bgStopped = true }
     if (!live && startSec > 0) p.seekTo(startSec * 1000L)
-    p.playWhenReady = true
+    p.playWhenReady = front
     overlay.visibility = View.VISIBLE
     overlay.bringToFront()
     webView.isFocusable = false
@@ -1245,6 +1248,7 @@ class MainActivity : AppCompatActivity() {
     main.removeCallbacks(nextTick); main.postDelayed(nextTick, 1000)
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     startTimer()
+    if (!front) toBackground()
   }
 
   // Bedienung im Player (PlayerUi): Daten und Aktionen
@@ -1865,11 +1869,16 @@ class MainActivity : AppCompatActivity() {
     main.removeCallbacks(restoreLater); restoreMode()   // App verlassen: Fernseher wieder auf die normale Bildrate
     // Bildrate beim nächsten Abspielen erneut anpassen (sonst lief z. B. ein 24p-Film nach der Rückkehr mit 60 Hz)
     fpsToken = -1
+    toBackground()
+  }
+  private fun toBackground() {
     main.removeCallbacks(bgRelease)
-    if (!isLive && overlay.visibility == View.VISIBLE) main.postDelayed(bgRelease, BG_RELEASE_MS)
+    if (overlay.visibility != View.VISIBLE) return
+    player?.pause()   // auch, wenn der Start erst zwischen onPause und onStop kam
+    if (!isLive) main.postDelayed(bgRelease, BG_RELEASE_MS)
     // Live im Hintergrund (Home-Taste, Fernseher aus): Verbindung zum Anbieter freigeben (oft nur eine erlaubt).
     // Beim Zurückkommen verbindet onResume neu.
-    if (isLive && overlay.visibility == View.VISIBLE) { reportQuality(true); qReady = false; qToken = -1; main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null; player?.stop() }
+    else { reportQuality(true); qReady = false; qToken = -1; main.removeCallbacks(watchdog); retryTask?.let { main.removeCallbacks(it) }; retryTask = null; player?.stop() }
   }
   override fun onResume() {
     super.onResume()
