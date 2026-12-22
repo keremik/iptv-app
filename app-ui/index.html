@@ -1840,30 +1840,37 @@ function newOnly(kind, items) {
   newMemo.set(items, { idx, out });
   return out;
 }
-// neue zuerst, dann ohne Jahr, dann ältere (sonst gleiche Reihenfolge); head = so viele davon zeigt die Reihe
-function newFirst(l, idx, min) {
-  const a = [], b = [], c = [];
-  l.forEach(it => { const n = isNew(it, idx, min); (n ? a : n === null ? b : c).push(it); });
-  return { items: a.concat(b, c), head: a.length || b.length };
+// Vergleichsnamen und Fassungen vorab in Stücken berechnen (sonst steht der Stick bei großen Katalogen sekundenlang)
+async function warmKind(items) {
+  for (let i = 0; i < items.length; i++) { nkOf(items[i]); if (i % 250 === 249) await breath(); }
+  await breath(); sugg(items); await breath();
 }
 // Reihen einer Sprache: Genres, „Alle Filme“
 const genreMemo = new WeakMap();
 function genreRows(kind, items, groups) {
   const idx = genreIdx(kind), old = genreMemo.get(items);
   if (old && old.idx === idx && old.langs === langs.join()) return old.out;
-  const cat = {}, buckets = GENRES[kind].map(() => []);
+  const cat = {}, buckets = GENRES[kind].map(() => [[], [], []]);
   groups.forEach(g => g.items.forEach(it => { cat[it.cat] = g.raw || ''; }));
   // eine Fassung je Titel; Titel ohne erkennbare Sprache gehören dazu
   const own = sugg(items), rest = langs.length ? items.filter(it => langs.indexOf(it.lang) < 0) : [], all = own.concat(rest);
-  const sc = it => { const x = idx && idx[it.id]; return x ? x[1] : 0; };
-  const good = it => (parseFloat(it.rating) || 0) >= 7 ? 1 : 0;
-  all.sort((a, b) => sc(b) - sc(a) || good(b) - good(a) || b.added - a.added);
-  all.forEach(it => {
-    const x = idx && idx[it.id], m = (x && x[0]) || maskText(kind, it.genre) || maskText(kind, cat[it.cat]);
-    if (m) buckets.forEach((l, i) => { if (m & 1 << i) l.push(it); });
+  // Reihenfolge als eine Zahl je Titel: Beliebtheit, gute Bewertung des Anbieters, zuletzt hinzugefügt
+  const n = all.length, rank = new Float64Array(n), order = new Array(n), min = newMin();
+  for (let i = 0; i < n; i++) {
+    const it = all[i], x = idx && idx[it.id];
+    order[i] = i;
+    rank[i] = (Math.round((x ? x[1] : 0) * 100) + 1e4) * 2 + ((parseFloat(it.rating) || 0) >= 7 ? 1 : 0) + Math.min(it.added || 0, 4e9) / 4.1e9;
+  }
+  order.sort((a, b) => rank[b] - rank[a] || a - b);
+  // je Reihe: neue zuerst, dann ohne Jahr, dann ältere; head = so viele davon zeigt die Reihe
+  const sum = [[], [], []];
+  order.forEach(o => {
+    const it = all[o], x = idx && idx[it.id], m = (x && x[0]) || maskText(kind, it.genre) || maskText(kind, cat[it.cat]), w = isNew(it, idx, min), p = w ? 0 : w === null ? 1 : 2;
+    sum[p].push(it);
+    if (m) for (let i = 0; i < buckets.length; i++) if (m & 1 << i) buckets[i][p].push(it);
   });
-  const min = newMin(), out = { all: newFirst(all, idx, min),
-    genres: buckets.map((l, i) => Object.assign({ title: GENRES[kind][i][0], i }, newFirst(l, idx, min))).filter(g => g.items.length >= 3 && g.head) };
+  const fin = l => ({ items: l[0].concat(l[1], l[2]), head: l[0].length || l[1].length });
+  const out = { all: fin(sum), genres: buckets.map((l, i) => Object.assign({ title: GENRES[kind][i][0], i }, fin(l))).filter(g => g.items.length >= 3 && g.head) };
   genreMemo.set(items, { idx, langs: langs.join(), out });
   return out;
 }
@@ -1882,10 +1889,17 @@ function genreLikes(kind, groups) {
   return w;
 }
 // Startseite: Genres nach Sehgewohnheit; mehrere Sprachen gemischt (abwechselnd), derselbe Film nur einmal („Der Pate“ / „Baba“)
-function homeGenres(kind, g) {
+async function homeGenres(kind, g) {
   const label = kind === 'series' ? 'Serien' : 'Filme', opts = langOpts(g.items), w = genreLikes(kind, g.groups), out = [], idx = genreIdx(kind) || {};
-  const parts = (opts.length ? opts : ['']).map(l => genreRows(kind, l ? langPart(g.items, l) : g.items, g.groups).genres);
-  GENRES[kind].map((x, i) => i).sort((a, b) => w[b] - w[a] || a - b).forEach(i => {
+  const parts = [];
+  for (const l of opts.length ? opts : ['']) {
+    const items = l ? langPart(g.items, l) : g.items;
+    await breath(); sugg(items); await breath();
+    parts.push(genreRows(kind, items, g.groups).genres);
+  }
+  for (const i of GENRES[kind].map((x, i) => i).sort((a, b) => w[b] - w[a] || a - b)) {
+    if (out.length >= 10) break;   // mehr nimmt die Startseite nicht
+    await breath();
     const rows = parts.map(l => l.filter(x => x.i === i)[0]).filter(Boolean), items = [], seen = new Set();
     const zip = lists => { for (let n = 0, max = Math.max(0, ...lists.map(l => l.length)); n < max; n++) lists.forEach(l => {
       const it = l[n], no = it && tmdbNo(idx, it), k = it && (no ? 't' + no : nkOf(it) + '|' + (it.year || ''));
@@ -1893,15 +1907,19 @@ function homeGenres(kind, g) {
     }); };
     zip(rows.map(x => x.items.slice(0, x.head)));
     const head = items.length;
-    if (head < 5) return;
+    if (head < 5) continue;
     zip(rows.map(x => x.items.slice(x.head)));
     out.push({ title: rowTitle(label, GENRES[kind][i][0]), items, head, cat: kind });
-  });
+  }
   return out;
 }
 // Seite „Filme“ bzw. „Serien“
 async function kindPage(kind) {
-  const pg = langPage(await grouped(kind)), own = sugg(pg.items), fresh = newOnly(kind, own), rec = recommend(kind, fresh, 40), label = kind === 'series' ? 'Serien' : 'Filme', sw = langSwitch(label, pg);
+  const pg = langPage(await grouped(kind));
+  await warmKind(pg.items);
+  const own = sugg(pg.items), fresh = newOnly(kind, own), rec = recommend(kind, fresh, 40);
+  await breath(); genreRows(kind, pg.items, pg.groups); await breath();
+  const label = kind === 'series' ? 'Serien' : 'Filme', sw = langSwitch(label, pg);
   const h = hero(pickHero(rec) || pickHero(fresh, kind) || pickHero(own, kind)), gr = genreRows(kind, pg.items, pg.groups);
   if (h && sw) h.append(sw);
   return { hero: h, top: h ? [] : [sw], rows: curate([top10Row(kind, own), { title: 'Empfohlen für dich', items: rec, fresh: true },
@@ -2174,7 +2192,7 @@ function sugg(items) {
   // Fassungen ohne TMDB-Nummer oder ohne Jahr (oft in 4K- oder Plattform-Kategorien) zählen zum gleichnamigen Werk,
   // solange der Titel eindeutig ist (zwei Filme "Halloween" 1978 und 2018 bleiben getrennt).
   // Schnell: nur Titel, die mehrfach vorkommen, werden genau abgeglichen (20.000 Filme kosten sonst auf dem Stick spürbar Zeit).
-  const byNk = new Map(), keep = new Set(), best = new Map(), added = new Map(), qr = it => quality(it.raw || it.name).rank;
+  const byNk = new Map(), keep = new Set(), best = new Map(), added = new Map(), qr = it => it._q === undefined ? (it._q = quality(it.raw || it.name).rank) : it._q;
   for (const it of pick) {
     const nk = nkOf(it);
     if (!nk) { if (it.tmdb) offer('t' + it.tmdb, it); else { keep.add(it); it._new = it.added; } continue; }
@@ -2431,6 +2449,9 @@ const MATCH_LEN = 2.25 * 3600e3;
 const LEAGUE_NAMES = { 'Turkish Super Lig': 'Süper Lig', 'Turkish Cup': 'Türkiye Kupası', 'Turkish Super Cup': 'Süper Kupa', 'German Bundesliga': 'Bundesliga' };
 let team = store.get('team', cfg ? 'Galatasaray' : '');   // bisherige Nutzer behalten ihren Verein
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// lange Rechnungen in Stücken: nach 40 ms am Stück kurz Tasten und Bild durchlassen
+let breathAt = 0;
+const breath = () => performance.now() - breathAt < 40 ? Promise.resolve() : wait(0).then(() => { breathAt = performance.now(); });
 const sdb = path => fetch(SPORTS_API + path).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 const stillOn = list => list.filter(m => m.ts + MATCH_LEN + 30 * 60e3 > Date.now());
 // Zeiten von TheSportsDB sind UTC, meist ohne Zeitzonen-Angabe
@@ -2786,14 +2807,19 @@ const VIEWS = {
       if (!L.items.length && res.every(r => r.status === 'rejected')) throw res[0].reason;
       return { rows: [], empty: 'Dein Anbieter liefert keine Filme und Serien. Die Sender findest du links unter „Live TV“.' };
     }
+    await warmKind(M.items); await warmKind(S.items);
     const sM = sugg(M.items), sS = sugg(S.items), nM = newOnly('movie', sM), nS = newOnly('series', sS);
+    await breath();
     const recM = recommendAll('movie', nM, 30), recS = recommendAll('series', nS, 30);
+    await breath();
     const fav = favRow(), rows = [resumeRow(), top10Row('movie', sM), top10Row('series', sS),
       { title: 'Empfohlen für dich', items: mix(recM, recS).slice(0, 40), fresh: true },
       fav && { title: fav.title, items: fav.items.filter(it => it.kind !== 'live') },
       { title: 'Neue Filme', items: newest(nM).slice(0, 80), fresh: true }, { title: 'Neue Serien', items: newest(nS).slice(0, 80), fresh: true }];
     // Genres: was du oft schaust zuerst; Reihen, die nur Gezeigtes wiederholen, fallen weg (höchstens 6 je Art)
-    const mc = homeGenres('movie', M), sc = homeGenres('series', S);
+    await breath();
+    const mc = await homeGenres('movie', M), sc = await homeGenres('series', S);
+    await breath();
     for (let i = 0; i < 10; i++) {
       if (mc[i]) rows.push(mc[i]);
       if (sc[i]) rows.push(sc[i]);
@@ -3161,15 +3187,14 @@ async function refreshTop10() {
     }
   } catch (e) { store.set('top10Fail', Date.now()); } finally { top10Busy = false; }
 }
-const nameKey = n => fold(n).replace(/[^a-z0-9\u0370-\u1fff\u3040-\u9fff\uac00-\ud7af]/g, '');
 function top10Row(kind, items) {
   const list = top10(kind === 'series' ? 'tv' : 'movie');
   if (!list.length) return null;
   const byTmdb = new Map(), byName = new Map();
-  items.forEach(it => { if (it.tmdb) byTmdb.set(String(it.tmdb), it); const n = nameKey(it.name); if (n && !byName.has(n)) byName.set(n, it); });
+  items.forEach(it => { if (it.tmdb) byTmdb.set(String(it.tmdb), it); const n = nkOf(it); if (n && !byName.has(n)) byName.set(n, it); });
   const out = [];
   for (const x of list) {
-    const it = byTmdb.get(String(x.id)) || byName.get(nameKey(x.t)) || byName.get(nameKey(x.o));
+    const it = byTmdb.get(String(x.id)) || byName.get(titleKey(x.t)) || byName.get(titleKey(x.o));
     if (it && out.indexOf(it) < 0) out.push(it);
     if (out.length >= 10) break;
   }
