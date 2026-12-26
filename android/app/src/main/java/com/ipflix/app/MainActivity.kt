@@ -99,6 +99,7 @@ class MainActivity : AppCompatActivity() {
   private lateinit var introView: TextView
   private var introS = 0L; private var introE = 0L; private var introDismissed = false
   private var skipFromMs = -1L
+  private var skipTo = -1L          // Ziel des laufenden Spulens; gesprungen wird erst, wenn kurz keine Taste mehr kommt
   // Schlaf-Timer: Ende als uptimeMillis (0 = aus)
   private var sleepAt = 0L
   private var sleepWarned = false
@@ -489,7 +490,7 @@ class MainActivity : AppCompatActivity() {
       visibility = View.GONE
       orientation = LinearLayout.VERTICAL
       setPadding(dp(48), dp(30), dp(48), dp(56))
-      background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xCC0A0F1E.toInt(), 0x000A0F1E))
+      background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x99000000.toInt(), 0x00000000))
     }
     fun line(size: Float, color: Int, bold: Boolean) = TextView(this).apply {
       setTextColor(color); textSize = size; if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -497,7 +498,7 @@ class MainActivity : AppCompatActivity() {
     }
     titleView = line(28f, Color.WHITE, true)
     subtitleView = line(16f, Color.WHITE, true).apply { visibility = View.GONE }
-    qualityView = line(13f, 0xFFC4C8D2.toInt(), false).apply { visibility = View.GONE }
+    qualityView = line(13f, 0xFFC8C8C8.toInt(), false).apply { visibility = View.GONE }
     bar.addView(titleView)
     bar.addView(subtitleView)
     bar.addView(qualityView)
@@ -1058,6 +1059,7 @@ class MainActivity : AppCompatActivity() {
   private fun reportTime() {
     val p = player ?: return
     if (isLive || overlay.visibility != View.VISIBLE) return
+    flushSkip()   // gespult und sofort beendet: die neue Stelle zählt
     val pos = p.currentPosition / 1000.0
     val dur = if (p.duration > 0) p.duration / 1000.0 else 0.0
     if (pos > 0) runJs("window.__player&&__player.time&&__player.time($pos,$dur,$shownSeq)")
@@ -1252,7 +1254,7 @@ class MainActivity : AppCompatActivity() {
     showInfo(6000)
     main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000)
     hideChannels(); hideTracks(); nextLabel = ""; nextView.visibility = View.GONE; nextDismissed = false
-    introS = 0; introE = 0; introDismissed = false; introView.visibility = View.GONE; skipFromMs = -1
+    introS = 0; introE = 0; introDismissed = false; introView.visibility = View.GONE; skipFromMs = -1; dropSkip()
     // jeder neue Titel startet ohne Untertitel (nur erzwungene); bei Serien stellt tracks() die gemerkte Auswahl wieder her
     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
       .clearOverridesOfType(C.TRACK_TYPE_TEXT).clearOverridesOfType(C.TRACK_TYPE_AUDIO)
@@ -1265,13 +1267,13 @@ class MainActivity : AppCompatActivity() {
 
   // Bedienung im Player (PlayerUi): Daten und Aktionen
   private val uiHost = object : PlayerUi.Host {
-    override fun uiPosition() = player?.currentPosition ?: 0L
+    override fun uiPosition() = if (skipTo >= 0) skipTo else player?.currentPosition ?: 0L
     override fun uiDuration() = player?.duration?.takeIf { it > 0 } ?: 0L
     override fun uiBuffered() = player?.bufferedPosition ?: 0L
     override fun uiPlaying() = player?.playWhenReady == true
-    override fun uiSeek(ms: Long) { if (canSeek()) player?.seekTo(ms) }
+    override fun uiSeek(ms: Long) { if (canSeek()) { dropSkip(); player?.seekTo(ms) } }
     override fun uiAction(id: Int) { when (id) {
-      PlayerUi.RESTART -> { player?.let { it.seekTo(0); it.play() }; ui.hide() }
+      PlayerUi.RESTART -> { dropSkip(); player?.let { it.seekTo(0); it.play() }; ui.hide() }
       PlayerUi.TEXT -> { swallowOkUp = true; showTracks(C.TRACK_TYPE_TEXT) }
       PlayerUi.AUDIO -> { swallowOkUp = true; showTracks(C.TRACK_TYPE_AUDIO) }
       PlayerUi.CHANNELS -> { swallowOkUp = true; showChannels() }
@@ -1324,15 +1326,20 @@ class MainActivity : AppCompatActivity() {
     return !w.isPlaceholder && !w.isSeekable
   }
   private fun canSeek(): Boolean { if (fixed()) { notice("Dieser Titel lässt sich beim Anbieter nicht spulen."); return false }; return true }
-  private fun skip(dir: Int, sec: Int = 10) {
+  private val doSkip = Runnable { flushSkip() }
+  private fun flushSkip() { val to = skipTo; dropSkip(); if (to >= 0) player?.seekTo(to) }
+  private fun dropSkip() { main.removeCallbacks(doSkip); skipTo = -1 }
+  private fun skip(dir: Int, sec: Int = 10, hold: Boolean = false) {
     val p = player ?: return
     if (!canSeek()) return
-    if (!skipActive || skipDir != dir) { skipSum = 0; skipFromMs = p.currentPosition }
+    val from = if (skipTo >= 0) skipTo else p.currentPosition
+    if (!skipActive || skipDir != dir) { skipSum = 0; skipFromMs = from }
     skipActive = true; skipDir = dir
     val dur = if (p.duration > 0) p.duration else Long.MAX_VALUE
-    val target = (p.currentPosition + dir * sec * 1000L).coerceIn(0L, maxOf(0L, dur - 1_000L))
-    p.seekTo(target)
-    skipSum += sec
+    skipTo = (from + dir * sec * 1000L).coerceIn(0L, maxOf(0L, dur - 1_000L))
+    // mehrere schnelle Drücke ergeben einen einzigen Sprung: das Video läuft so lange weiter, statt bei jedem Druck neu zu laden
+    main.removeCallbacks(doSkip); main.postDelayed(doSkip, 300)
+    skipSum += ((kotlin.math.abs(skipTo - from) + 500) / 1000).toInt()   // am Anfang und Ende des Films nur, was wirklich gesprungen wird
     val t = if (skipSum >= 60) "${skipSum / 60}:${"%02d".format(skipSum % 60)} Min." else "$skipSum Sek."
     skipView.text = if (dir > 0) "$t  »" else "«  $t"
     (skipView.layoutParams as FrameLayout.LayoutParams).apply {
@@ -1341,7 +1348,9 @@ class MainActivity : AppCompatActivity() {
       skipView.layoutParams = this
     }
     skipView.visibility = View.VISIBLE
-    ui.show()       // Fortschrittsbalken mit Zeit sichtbar, wie bei Netflix
+    // Antippen: Video bleibt im Vollbild, nur die Sekunden sind zu sehen. Die Zeitleiste kommt nur bei gehaltener Taste dazu
+    // (sonst spult man blind) oder bleibt stehen, wenn sie schon offen ist
+    if (hold || ui.shown) ui.show()
     main.removeCallbacks(endSkip); main.postDelayed(endSkip, 1300)
   }
 
@@ -1578,7 +1587,7 @@ class MainActivity : AppCompatActivity() {
     playerOpen = false
     qUrl = ""
     playToken++
-    main.removeCallbacks(endSkip); endSkip.run()
+    dropSkip(); main.removeCallbacks(endSkip); endSkip.run()
     hideChannels(); hideTracks(); nextView.visibility = View.GONE; nextLabel = ""; main.removeCallbacks(nextTick)
     // eingetippte Sendernummer nicht nach dem Schließen noch umsetzen (sonst startet ein Sender ohne Player)
     main.removeCallbacks(digitGo); digits = ""
@@ -1729,7 +1738,7 @@ class MainActivity : AppCompatActivity() {
       if (okKey0 && !down && swallowOkUp && trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) { swallowOkUp = false; return true }
       if (okKey0 && onDefault && trackPanel.visibility != View.VISIBLE && chanPanel.visibility != View.VISIBLE) {
         if (introView.visibility == View.VISIBLE && p != null) {
-          if (first) { introView.visibility = View.GONE; introDismissed = true; p.seekTo(introE); ui.hide(); swallowOkUp = true }
+          if (first) { introView.visibility = View.GONE; introDismissed = true; dropSkip(); p.seekTo(introE); ui.hide(); swallowOkUp = true }
           return true
         }
         if (nextView.visibility == View.VISIBLE) {
@@ -1819,7 +1828,7 @@ class MainActivity : AppCompatActivity() {
               if (first || now - lastTap >= 220) {
                 val dir = if (k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) 1 else -1
                 val step = when { event.repeatCount >= 25 -> 60; event.repeatCount >= 8 -> 30; else -> 10 }
-                skip(dir, step); lastTap = now
+                skip(dir, step, event.repeatCount >= 8); lastTap = now
               }
             }
           }
