@@ -67,6 +67,13 @@ Gerät und braucht keinen fremden Server.
   Folge ist rot markiert („Hier weiterschauen · noch 30 Min.“), sonst die nächste („Als Nächstes“); vollständig gesehene
   Staffeln haben einen Haken in der Auswahl. Der Knopf heißt „Weiterschauen: S2 F3“ bzw. „Abspielen: S2 F4“, und runter
   in die Folgenliste landet direkt auf dieser Folge. Bisher geschaute Serien: alles vor der aktuellen Folge gilt als gesehen.
+- **Neu in 5.9: Spulen im Vollbild, kein blauer Schatten, schnelles Tippen ohne Stau.**
+  - Links und rechts antippen spult, ohne die Zeitleiste zu öffnen: Es erscheinen nur kurz die Sekunden, das Video läuft im
+    Vollbild weiter. Mehrere schnelle Drücke ergeben einen einzigen Sprung. Die Zeitleiste kommt nur bei gehaltener Taste dazu.
+  - Auf der Zeitleiste liegt nur noch unten ein leichter, neutraler Schatten statt des dunkelblauen.
+  - Tasten haben Vorrang: Suche, Listenabgleich und Genres arbeiten in kleinen Stücken und warten, solange gedrückt wird. Die
+    Suche startet, sobald beim Tippen kurz Pause ist; eine überholte Suche bricht ab.
+  - Mehrfach schnell Zurück gedrückt geht es nie über die erste Seite hinaus.
 - **Neu in 5.8: nur Neues vorn, mehr Treffer in den Genres, Hinweis bei fehlendem WLAN, großer Durchlauf durch alles.**
   - In den Reihen stehen vorn nur Titel der letzten 6 Jahre, das Beliebteste und am besten Bewertete zuerst. Älteres steht
     unter „Alle … ›“ am Ende der Reihe.

@@ -63,7 +63,17 @@ class PlayerUi(ctx: Context, private val host: Host) : FrameLayout(ctx) {
   }
 
   private val side = dp(48)
-  private val shade = View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x000A0F1E, 0xB30A0F1E.toInt(), 0xF20A0F1E.toInt())) }
+  // Auf der Zeitleiste bleibt das Bild frei, nur ganz unten ein leichter Schatten, damit die weiße Schrift lesbar ist;
+  // kräftiger erst, wenn die Reihe mit Folgen oder Besetzung offen ist
+  private val shade = View(context)
+  private var shadeRow: Boolean? = null
+  private fun shade(cards: Boolean) {
+    if (shadeRow == cards) return
+    shadeRow = cards
+    shade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+      if (cards) intArrayOf(0x00000000, 0x99000000.toInt(), 0xD9000000.toInt()) else intArrayOf(0x00000000, 0x73000000))
+    (shade.layoutParams as LayoutParams).let { it.height = dp(if (cards) 330 else 200); shade.layoutParams = it }
+  }
   private val pausedIcon = ImageView(context).apply {
     setImageResource(R.drawable.pl_pause); background = round(0x99000000.toInt(), 60); setPadding(dp(22), dp(22), dp(22), dp(22)); visibility = GONE
   }
@@ -217,10 +227,11 @@ class PlayerUi(ctx: Context, private val host: Host) : FrameLayout(ctx) {
   }
   private var slide: ValueAnimator? = null
   private fun paint() {
+    shade(row == Row.CARDS)
     pausedIcon.visibility = if (isPaused && !live && row != Row.CARDS) VISIBLE else GONE   // nicht über der Zeitleiste
     pill.visibility = if (cast.isNotEmpty() && !live) VISIBLE else GONE
     val pOn = row == Row.PILL
-    pill.background = round(if (pOn) Color.WHITE else 0xB3141A2C.toInt(), 18)
+    pill.background = round(if (pOn) Color.WHITE else 0xB3202020.toInt(), 18)
     (pill.getChildAt(1) as TextView).setTextColor(if (pOn) Color.BLACK else Color.WHITE)
     (pill.getChildAt(0) as ImageView).setColorFilter(if (pOn) Color.BLACK else Color.WHITE)
     barRow.visibility = if (live) GONE else VISIBLE
@@ -259,14 +270,14 @@ class PlayerUi(ctx: Context, private val host: Host) : FrameLayout(ctx) {
       val prog = View(context).apply { setBackgroundColor(0xFFE50914.toInt()) }
       val tag = text(12f, true).apply { background = round(0xCC000000.toInt(), 4); setPadding(dp(7), dp(4), dp(7), dp(4)) }
       val frame = FrameLayout(context).apply {
-        background = round(0xFF2A2F3D.toInt(), 8)
+        background = round(0xFF2B2B2B.toInt(), 8)
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(8).toFloat()) } }
         addView(pic, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(tag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(8), 0, 0) })
         addView(prog, LayoutParams(0, dp(4), Gravity.BOTTOM or Gravity.START))
       }
-      val a = text(14f, true); val b = text(13f).apply { setTextColor(0xFFC4C8D2.toInt()) }
+      val a = text(14f, true); val b = text(13f).apply { setTextColor(0xFFC8C8C8.toInt()) }
       val v = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         addView(frame); addView(a, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
